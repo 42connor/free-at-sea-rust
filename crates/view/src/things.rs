@@ -74,14 +74,7 @@ pub fn all(g: &Game, ids: &Ids, look: &Look, show_me: bool, put: &mut Put) {
         }
     }
     // ── Animals ──
-    for a in &g.life.animals {
-        let (kind, amp) = life::motion(a.species);
-        let q = turn(a.yaw) * Quat::from_rotation_z(a.pitch) * Quat::from_rotation_x(a.roll);
-        let i = Instance::new(Mat4::from_scale_rotation_translation(Vec3::splat(a.scale), q, a.pos)).anim(kind, amp * a.stroke.clamp(0.0, 1.0), a.phase.rem_euclid(TAU));
-        // A jelly is glass: the water shows through it.
-        let i = if matches!(a.species, Species::MoonJelly | Species::Stinger | Species::LionsMane) { i.alpha(0.5) } else { i };
-        put.near(ids.species[a.species.n()], i, a.scale);
-    }
+    crate::beasts::all(g, put);
     // ── Legends ──
     for l in &g.myths.limbs {
         let mut i = Instance::new(Mat4::from_scale_rotation_translation(Vec3::splat(l.scale), l.rot, l.pos));
@@ -109,23 +102,11 @@ pub fn all(g: &Game, ids: &Ids, look: &Look, show_me: bool, put: &mut Put) {
         let k = (f.1 / 15.0).clamp(0.4, 1.0);
         put.near(put.lib.get(Name::Fire), Instance::at(f.0, f.0.x * 3.1, 0.85 + 0.15 * k), 1.0);
     }
+    // (MAKING) The flame in a lit smelter's mouth and in a signal fire's basket.
+    for f in g.make.fires(&g.works, g.clock.night()) { put.near(put.lib.get(Name::Fire), Instance::at(f.0, f.0.x * 3.1, f.1 * 0.8), 1.0); }
 }
 
-pub fn vessel(b: &Vessel, lit: bool, put: &mut Put) {
-    let hull = Mat4::from_rotation_translation(b.rotation(), b.pos);
-    let mark = |i: Instance| if lit { i.flag(LIT) } else { i };
-    put.all(put.lib.get(Name::Vessel(b.id)), mark(Instance::new(hull)));
-    for p in craft::pieces(b.id) {
-        let q = match p.moves {
-            Moves::Prop => Quat::from_rotation_x(b.prop),
-            Moves::Rotor => Quat::from_rotation_y(b.prop),
-            Moves::Rudder => Quat::from_rotation_y(b.rudder * 0.55),
-            Moves::Boom => Quat::from_rotation_y(b.boom),
-            Moves::Elevator => Quat::from_rotation_z((b.pitch * 1.4).clamp(-0.4, 0.4)),
-        };
-        put.all(put.lib.get(Name::VesselPiece(b.id, p.n)), mark(Instance::new(hull * Mat4::from_rotation_translation(q, p.pivot))));
-    }
-}
+pub fn vessel(b: &Vessel, lit: bool, put: &mut Put) { crate::craft::vessel(b, lit, put) }
 /// The pieces of a body that are its right hand, open and shut, as `people` numbers them.
 const RIGHT: [u8; 2] = [18, 24];
 /// Draws somebody; gives where their right hand has hold, against their feet.
@@ -137,37 +118,5 @@ fn person(ids: &Ids, look: &Look, pose: Pose, phase: f32, at: Mat4, put: &mut Pu
     }
     hold
 }
-/// The player, seen from outside.
-fn me(g: &Game, ids: &Ids, look: &Look, t: f32, put: &mut Put) {
-    let b = &g.body;
-    let (pose, phase) = match b.mode {
-        Mode::Helm(_) => (Pose::Helm, t),
-        Mode::Asleep => (Pose::Lie, t),
-        Mode::Tow => (Pose::Swim, t * 2.0),
-        Mode::Swim => (Pose::Swim, if b.pace > 0.15 { b.stride } else { t * 1.4 }),
-        Mode::Foot if b.swing > 0.05 => (Pose::Work, b.swing * std::f32::consts::PI),
-        Mode::Foot if b.pace > 0.15 => (Pose::Walk, b.stride),
-        Mode::Foot => (Pose::Stand, t),
-    };
-    let mut pose = pose;
-    let mut at = Mat4::from_rotation_translation(turn(b.yaw), b.pos);
-    if let Some((v, n)) = g.helm().and_then(|n| Some((g.fleet.boats.get(n as usize)?, n))) && let Some((e, q)) = g.fleet.helm_eye(n) {
-        // With the hull however she lies; in a low seat they sit in it.
-        let sat = !v.capsized && spec(v.id).seat.y < spec(v.id).deck - 0.25;
-        if sat { pose = Pose::Sit; }
-        at = Mat4::from_rotation_translation(q, e - q * Vec3::Y * if sat { 1.2 } else { EYE });
-    }
-    let hold = person(ids, look, pose, phase, at, put);
-    if b.lit && b.tool == Tool::Torch && b.mode == Mode::Foot {
-        let top = at.transform_point3(hold + Quat::from_rotation_z(1.2 - b.swing) * Vec3::X * 0.33);
-        put.all(put.lib.get(Name::Fire), Instance::new(Mat4::from_translation(top) * crate::hand::flame(t)).flag(NO_SHADOW));
-    }
-    if b.tool != Tool::Hand && b.mode == Mode::Foot {
-        put.all(put.lib.get(Name::Tool(b.tool)), Instance::new(at * Mat4::from_rotation_translation(Quat::from_rotation_z(match b.tool {
-            Tool::Lamp | Tool::Net => 0.0,
-            Tool::Torch => 1.2 - b.swing,
-            _ if pose == Pose::Work => 1.0 - 1.5 * b.swing,
-            _ => 0.35,
-        }), hold)));
-    }
-}
+/// The player, seen from outside: `pose.rs` holds the figure by what the body is doing.
+fn me(g: &Game, ids: &Ids, look: &Look, t: f32, put: &mut Put) { crate::pose::me(g, &ids.body, look, t, put) }

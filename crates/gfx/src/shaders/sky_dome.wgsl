@@ -12,7 +12,7 @@ struct Dome { @builtin(position) clip: vec4f, @location(0) dir: vec3f };
   let grain = textureLoad(noise_tex, vec2i(v.clip.xy) & vec2i(255), 0).b;
   if (air_lens_under(d)) {
     var way = 4000.0;
-    if (g.counts.w > 0.5) { way -= air_dry_way(d, way); }
+    if (air_dry_any()) { way -= air_dry_way(d, way); }
     return vec4f(air_diver(vec3f(0.0), d, way), 1.0);
   }
   return vec4f(sky_all(d, 1.0, grain) * (1.0 + (grain - 0.5) * 0.012), 1.0);

@@ -174,6 +174,9 @@ impl Instance {
     pub fn alpha(mut self, a: f32) -> Self { self.tint[3] = (a.clamp(0.0, 1.0) * 255.0) as u8; self }
     pub fn anim(mut self, kind: Anim, amp: f32, phase: f32) -> Self { self.anim[0] = kind as u8; self.anim[1] = (amp.clamp(0.0, 1.0) * 255.0) as u8; self.phase = phase; self }
     pub fn flag(mut self, f: u8) -> Self { self.anim[2] |= f; self }
+    /// Makes it shine with its own colour (the model's times the tint), in the dark too: 0 not at all, 1 six times as
+    /// bright as white paper in the sun; from about 0.2 the bloom takes it up. Kept in `anim[3]`.
+    pub fn glow(mut self, k: f32) -> Self { self.anim[3] = (k.clamp(0.0, 1.0) * 255.0) as u8; self }
     pub fn pos(&self) -> Vec3 { Vec3::new(self.rows[0][3], self.rows[1][3], self.rows[2][3]) }
     pub fn mat(&self) -> Mat4 { Mat4::from_cols(self.rows[0].into(), self.rows[1].into(), self.rows[2].into(), Vec4::W).transpose() }
 }
@@ -305,6 +308,8 @@ pub struct Frame<'a> {
     pub particles: &'a [Particle],
     /// Dry rooms under water: boxes (min, max) with the sea not drawn inside.
     pub dry: &'a [(Vec3, Vec3)],
+    /// Dry dug space below the sea's level: spheres (x, y, z, radius) with no sea, fog or waterline inside. The first 16 are used.
+    pub holes: &'a [[f32; 4]],
     pub uploads: Vec<Upload>,
     /// The telescope's round, 0 none to 1 full. The hurt red, 0 to 1. Dark (sleep), 0 to 1.
     pub scope: f32,

@@ -73,7 +73,7 @@ fn never_flung_never_under_the_ground_whatever_is_done() {
 #[test]
 fn each_makes_her_speed() {
     for &id in VesselId::ALL {
-        let s = spec(id); if s.flies || s.sails { continue; }
+        let s = spec(id); if s.flies || s.sails || s.rolls || id == VesselId::Balloon { continue; }
         let mut w = World::new(); let at = open(&w.land, 500.0); let mut f = fleet(id, at, 0.0); w.run(&mut f, 25.0, DT, &go(0.0, 1.0, true));
         let v = f.boats[0].speed; assert!((v - s.speed).abs() < s.speed * 0.08, "{} {v} of {}", s.name, s.speed);
         assert!((vec2(f.boats[0].vel.x, f.boats[0].vel.z).length() - v).abs() < 0.6);
@@ -84,6 +84,7 @@ fn each_makes_her_speed() {
 #[test]
 fn turning_goes_the_way_it_is_put() {
     for &id in VesselId::ALL {
+        if spec(id).rolls { continue; }
         let mut w = World::new(); w.air.wind = vec2(0.0, 4.0); let at = open(&w.land, 500.0); let mut f = fleet(id, at, 0.0);
         w.run(&mut f, 6.0, DT, &go(0.0, 1.0, false)); let was = f.boats[0].yaw; w.run(&mut f, 2.5, DT, &go(0.5, 1.0, false));
         assert!(wrap(f.boats[0].yaw - was) > 0.02, "{}", spec(id).name);
@@ -209,7 +210,7 @@ fn called_out_she_lies_in_clear_water() {
     let mut f = Fleet::starter(shore);
     for &id in VesselId::ALL { let n = f.call(id, if id.n() % 2 == 0 { shore } else { land_in }); assert_eq!(f.boats[n as usize].id, id); w.one(&mut f, DT, None); }
     assert_eq!(f.boats.len(), VesselId::COUNT); let n = f.call(VesselId::Tug, shore); w.one(&mut f, DT, None); assert_eq!(f.boats.len(), VesselId::COUNT); assert_eq!(f.boats[n as usize].id, VesselId::Tug);
-    for b in &f.boats { assert!(w.land.height(b.pos.x, b.pos.z) < 0.0, "{} on land", spec(b.id).name); let (p, q) = b.spine(); for k in &w.off { let c = vec2(k.0.x, k.0.z); assert!(motion::nearest(p, q, c).distance(c) >= k.1 + fig(b.id).hw - 0.1, "{} in the raft", spec(b.id).name); } }
+    for b in &f.boats { if spec(b.id).rolls { let h = w.land.height(b.pos.x, b.pos.z); assert!(h > 0.6 && (b.pos.y - h).abs() < 0.3, "{} not ashore: {} on {h}", spec(b.id).name, b.pos.y); continue; } assert!(w.land.height(b.pos.x, b.pos.z) < 0.0, "{} on land", spec(b.id).name); let (p, q) = b.spine(); for k in &w.off { let c = vec2(k.0.x, k.0.z); assert!(motion::nearest(p, q, c).distance(c) >= k.1 + fig(b.id).hw - 0.1, "{} in the raft", spec(b.id).name); } }
     let was: Vec<_> = f.boats.iter().map(|b| b.pos).collect(); for _ in 0..600 { w.one(&mut f, DT, None); } for (b, p) in f.boats.iter().zip(was) { assert!((b.pos - p).with_y(0.0).length() < 1.0, "{} wandered", spec(b.id).name); }
 }
 
@@ -231,4 +232,164 @@ fn fl_at(y: f32, p: Vec3) -> Vec3 { p.with_y(y) }
 fn saved_and_read_back_she_goes_on() {
     let mut w = World::new(); let at = open(&w.land, 300.0); let mut f = fleet(VesselId::Plane, at, 0.0); let mut i = go(0.0, 1.0, true); i.up = true; w.run(&mut f, 20.0, DT, &i);
     let text = serde_json::to_string(&f).unwrap(); let mut g: Fleet = serde_json::from_str(&text).unwrap(); assert!(g.boats[0].airborne); w.run(&mut g, 2.0, DT, &Input::default()); assert!(g.boats[0].airborne && g.boats[0].pos.distance(f.boats[0].pos) < 250.0);
+}
+
+// ── On wheels, and under hot air ──
+const LAND: [VesselId; 3] = [VesselId::Rover, VesselId::Quad, VesselId::Truck];
+/// A made floor over the open sea: level at `y` up to `x0`, then rising at `slope` radians; it goes by at `vel`.
+fn ramp(x0: f32, y: f32, slope: f32, vel: Vec3) -> impl Fn(Vec3, f32) -> Option<Floor> { move |p, down| { let h = y + (p.x - x0).max(0.0) * slope.tan(); (h <= p.y && p.y - h <= down).then_some(Floor { y: h, on: On::Deck, vel, of: 0 }) } }
+impl World {
+    fn on(&mut self, f: &mut Fleet, secs: f32, i: Option<&Input>, decks: Decks) { for _ in 0..(secs / DT) as u32 { self.t += DT; f.tick_on(DT, i.map(|i| (0, i)), self.fit, &self.air, Water { t: self.t, calm: self.calm }, &self.land, &self.off, decks, &mut self.ev); } }
+}
+/// One of them put ashore by the nearest beach, as the game does it.
+fn ashore(w: &mut World, id: VesselId) -> Fleet { let (shore, _) = beach(&w.land); let mut f = Fleet::default(); f.call(id, shore); w.one(&mut f, DT, None); let b = &f.boats[0]; assert!(w.land.height(b.pos.x, b.pos.z) > 0.6, "{} was not put ashore", spec(id).name); f }
+
+#[test]
+fn wheels_climb_twenty_degrees_and_not_fifty() {
+    for id in LAND {
+        let mut w = World::new(); let at = open(&w.land, 300.0); let foot = at.x + 5.0;
+        let gentle = ramp(foot, 6.0, 20f32.to_radians(), Vec3::ZERO); let mut f = fleet(id, at.with_y(6.0), 0.0); w.on(&mut f, 14.0, Some(&go(0.0, 1.0, true)), &gentle);
+        let b = &f.boats[0]; assert!(b.pos.x - foot > 30.0 && b.speed > 2.0 && !b.capsized, "{} up twenty degrees only {} at {}", spec(id).name, b.pos.x - foot, b.speed);
+        assert!((b.pitch - 20f32.to_radians()).abs() < 0.06 && (b.pos.y - (6.0 + (b.pos.x - foot) * 20f32.to_radians().tan())).abs() < 0.25, "{} is not on the slope: pitch {} y {}", spec(id).name, b.pitch, b.pos.y);
+        let steep = ramp(foot, 6.0, 50f32.to_radians(), Vec3::ZERO); let mut f = fleet(id, at.with_y(6.0), 0.0); let mut most = 0.0f32;
+        for _ in 0..140 { w.on(&mut f, 0.1, Some(&go(0.0, 1.0, true)), &steep); most = most.max(f.boats[0].pos.x - foot); }
+        assert!(most < 9.0 && f.boats[0].pos.x - foot < 4.0, "{} went {most} up fifty degrees, and is at {}", spec(id).name, f.boats[0].pos.x - foot);
+        assert!(f.dials(0, w.fit).is_some());
+    }
+}
+
+#[test]
+fn wheels_make_their_speed_brake_turn_and_reverse() {
+    for id in LAND {
+        let s = spec(id); let mut w = World::new(); let at = open(&w.land, 300.0); let flat = ramp(1e9, 6.0, 0.0, Vec3::ZERO); let mut f = fleet(id, at.with_y(6.0), 0.0);
+        w.on(&mut f, 30.0, Some(&go(0.0, 1.0, true)), &flat); let v = f.boats[0].speed; assert!(v > s.speed * 0.8 && v <= s.speed * 1.02, "{} flat out {v} of {}", s.name, s.speed); assert!((f.boats[0].pos.y - 6.0).abs() < 0.05);
+        // Hard on the brakes she stops in a few lengths, and stays stopped.
+        let x = f.boats[0].pos.x; w.on(&mut f, 6.0, Some(&go(0.0, -1.0, false)), &flat); let b = &f.boats[0]; assert!(b.pos.x - x < v * v / 9.0 + 6.0, "{} took {} to stop from {v}", s.name, b.pos.x - x);
+        // Back she goes, slowly; and the wheel turns her the way it is put, forward.
+        w.on(&mut f, 6.0, Some(&go(0.0, -1.0, false)), &flat); let v = f.boats[0].speed; assert!(v < -1.0 && v > -s.speed * 0.4, "{} astern {v}", s.name);
+        w.on(&mut f, 4.0, Some(&Input { up: true, ..Input::default() }), &flat); assert!(f.boats[0].speed.abs() < 0.05, "{} handbrake {}", s.name, f.boats[0].speed);
+        w.on(&mut f, 4.0, Some(&go(0.0, 1.0, false)), &flat); let was = f.boats[0].yaw; w.on(&mut f, 1.5, Some(&go(1.0, 1.0, false)), &flat); let b = &f.boats[0];
+        assert!(wrap(b.yaw - was) > 0.4 && b.rudder > 0.8 && !b.capsized, "{} turned {}", s.name, wrap(b.yaw - was));
+        // Flat out with the wheel hard over on the level she holds, or slides: she does not go over.
+        w.on(&mut f, 8.0, Some(&go(0.0, 1.0, true)), &flat); w.on(&mut f, 5.0, Some(&go(1.0, 1.0, true)), &flat); assert!(!f.boats[0].capsized, "{} went over on the flat", s.name);
+        assert!(f.boats[0].fuel < 1.0 && f.boats[0].prop.is_finite());
+    }
+}
+
+#[test]
+fn wheels_stay_on_the_ground_and_never_in_it() {
+    for (k, id) in LAND.into_iter().enumerate() {
+        let mut w = World::new(); let mut f = ashore(&mut w, id); let mut rng = Rng::new(40 + k as u64); let mut i = go(0.0, 1.0, true); let (mut air, mut far) = (0.0f32, 0.0f32); let from = f.boats[0].pos;
+        for n in 0..(60.0 / DT) as u32 {
+            if n % 90 == 0 { i = Input { walk: vec2(rng.range(-1.0, 1.0), if rng.chance(0.85) { 1.0 } else { -1.0 }), run: rng.chance(0.7), up: rng.chance(0.05), ..Input::default() }; }
+            let was = f.boats[0].pos; f.boats[0].fuel = 1.0; f.boats[0].hull = 1.0; if f.boats[0].capsized && n % 240 == 0 { f.boats[0].capsized = false; f.boats[0].roll = 0.0; }
+            w.one(&mut f, DT, Some((0, &i))); let b = &f.boats[0]; let h = w.land.height(b.pos.x, b.pos.z);
+            assert!(b.pos.y >= h - 0.011, "{} is in the ground: {} under {h}", spec(id).name, b.pos.y);
+            // Never carried up a wall, and never thrown: what she rises in a step is what a wheel can mount.
+            let step = (b.pos - was).with_y(0.0).length(); assert!(b.pos.y - was.y < 0.75 + 1.4 * step, "{} rose {} in a step of {step}", spec(id).name, b.pos.y - was.y); assert!(step < spec(id).speed * 1.3 * DT + 0.2);
+            if b.airtime() > 0.0 { air += DT; } else if h > 0.3 && !b.capsized { assert!(b.pos.y - h < 1.3, "{} hangs {} over the ground", spec(id).name, b.pos.y - h); }
+            for s in b.susp { assert!(s.abs() <= wheels::car(id).travel + 1e-3); }
+            far = far.max(b.pos.distance(from));
+        }
+        println!("{}: went {far:.0} m from where she was put, {air:.1} s of it in the air", spec(id).name); assert!(far > 12.0 && air < 30.0, "{}", spec(id).name);
+    }
+}
+
+#[test]
+fn wheels_wade_then_drown_and_are_winched_out() {
+    let mut w = World::new(); let (shore, yaw) = beach(&w.land); let mut f = fleet(VesselId::Rover, shore - ahead(yaw) * 0.0, yaw + PI); f.call(VesselId::Rover, shore); w.one(&mut f, DT, None);
+    // Driven straight at the sea: toward where she was asked for, which is in it.
+    let b = &f.boats[0]; let to = shore - b.pos; f.boats[0].yaw = yaw_of(to); let mut i = go(0.0, 1.0, false);
+    for _ in 0..(60.0 / DT) as u32 { let b = &f.boats[0]; i.walk.x = (wrap(yaw_of(shore - b.pos) - b.yaw) * 2.0).clamp(-1.0, 1.0); w.one(&mut f, DT, Some((0, &i))); if f.boats[0].st.sunk > 0.5 { break; } }
+    let b = &f.boats[0]; assert!(b.st.sunk > 0.3 && w.land.height(b.pos.x, b.pos.z) < -0.5, "she never drowned: {:?} on {}", b.pos, w.land.height(b.pos.x, b.pos.z)); assert_eq!(f.dials(0, w.fit).unwrap().engine, "Flooded");
+    assert!(b.pos.y > -4.0 && b.pos.y < 0.5); let x = b.pos; w.run(&mut f, 5.0, DT, &go(0.0, 1.0, true)); assert!(f.boats[0].pos.distance(x) < 6.0, "a drowned engine drove her");
+    assert!(f.asks(0).iter().any(|a| a.0 == crate::input::Act::Tow)); assert!(f.press(0, crate::input::Act::Tow, &mut w.ev).is_some()); w.one(&mut f, DT, None);
+    let b = &f.boats[0]; assert!(w.land.height(b.pos.x, b.pos.z) > 0.6 && b.st.sunk == 0.0); assert!(f.asks(0).is_empty());
+}
+
+#[test]
+fn parked_on_a_deck_she_rides_with_it_and_has_her_lamps_and_her_load() {
+    let mut w = World::new(); let at = open(&w.land, 300.0); let deck = ramp(1e9, 3.0, 0.0, vec3(1.5, 0.0, -0.5)); let mut f = fleet(VesselId::Rover, at.with_y(3.0), 0.4);
+    w.on(&mut f, 10.0, None, &deck); let b = &f.boats[0]; assert!((b.pos.x - at.x - 15.0).abs() < 0.5 && (b.pos.z - at.z + 5.0).abs() < 0.3 && (b.pos.y - 3.0).abs() < 0.02, "{:?}", b.pos - at); assert!(b.speed.abs() < 0.01);
+    assert!(f.store_near(f.boats[0].pos + vec3(0.0, 0.0, 2.5)) && !f.store_near(f.boats[0].pos + vec3(0.0, 0.0, 12.0)));
+    assert!(f.lamps(1.0).is_empty()); w.on(&mut f, 0.5, Some(&Input::default()), &deck); assert_eq!(f.lamps(1.0).len(), 2); assert!(f.lamps(0.0).is_empty());
+    let (a, b) = (f.lamps(1.0)[0].0, &f.boats[0]); assert!((a - b.pos).dot(ahead(b.yaw)) > 4.0);
+    // Called for where there is a deck big enough, that is where she is put.
+    let still = ramp(1e9, 2.0, 0.0, Vec3::ZERO); let mut f = Fleet::default(); f.call(VesselId::Truck, at); w.ev.clear(); w.on(&mut f, DT * 1.5, None, &still); assert!((f.boats[0].pos.y - 2.0).abs() < 0.05 && f.boats[0].pos.distance(at.with_y(2.0)) < 1.0);
+    assert!(w.ev.iter().any(|e| matches!(e, Event::News(t, _) if t.contains("on your deck"))), "{:?}", w.ev);
+}
+
+#[test]
+fn thrown_about_badly_she_goes_over_and_is_righted() {
+    // Across a slope too steep to stand on, a quad goes over; put back on her wheels on the level, she drives.
+    let mut w = World::new(); let at = open(&w.land, 300.0); let side = |p: Vec3, down: f32| { let h = 6.0 + (p.z - at.z).max(0.0) * 1.3; (h <= p.y && p.y - h <= down).then_some(Floor { y: h, on: On::Deck, vel: Vec3::ZERO, of: 0 }) };
+    let mut f = fleet(VesselId::Quad, at.with_y(6.0) + vec3(0.0, 0.0, -6.0), 0.9); w.on(&mut f, 8.0, Some(&go(0.0, 1.0, true)), &side); assert!(f.boats[0].capsized, "a quad stood across {} radians", f.boats[0].roll);
+    assert!(f.boats[0].hull < 1.0 && f.dials(0, w.fit).unwrap().engine == "Rolled over"); let b = &mut f.boats[0]; b.capsized = false; b.roll = 0.0; b.pos = at.with_y(6.0) + vec3(0.0, 0.0, -20.0); b.yaw = PI;
+    w.on(&mut f, 4.0, Some(&go(0.0, 1.0, false)), &side); assert!(!f.boats[0].capsized && f.boats[0].speed > 4.0 && f.boats[0].roll.abs() < 0.1);
+}
+
+#[test]
+fn the_wind_turns_with_height() {
+    let w = vec2(6.0, 0.0); let low = aloft(w, 10.0); assert!((low - w * 0.6).length() < 1e-3);
+    let dirs: Vec<f32> = [10.0, 100.0, 200.0, 320.0, 420.0].iter().map(|&h| { let v = aloft(w, h); v.y.atan2(v.x) }).collect();
+    for (a, b) in dirs.iter().zip(dirs.iter().skip(1)) { assert!(wrap(b - a).abs() > 0.7, "{dirs:?}"); }
+    // Between them all a pilot can go any way at all: no quarter of the compass is more than a floor away.
+    for k in 0..8 { let want = k as f32 * TAU / 8.0; assert!(dirs.iter().any(|d| wrap(d - want).abs() < 1.2), "nothing blows toward {want}: {dirs:?}"); }
+    for h in [f32::NAN, -5.0, 1e9] { assert!(aloft(vec2(f32::NAN, 1.0), h).is_finite() && aloft(Vec2::ZERO, h).length() > 1.0); }
+}
+
+#[test]
+fn the_balloon_rises_falls_and_goes_with_the_wind_of_her_height() {
+    let mut w = World::new(); w.air.wind = vec2(6.0, 0.0); let at = open(&w.land, 2500.0); let mut f = fleet(VesselId::Balloon, at, 0.0); let burn = Input { up: true, ..Input::default() }; let vent = Input { down: true, ..Input::default() };
+    // The burner does nothing at once: the air in her must warm first.
+    w.run(&mut f, 1.0, DT, &burn); assert!(!f.boats[0].airborne && f.boats[0].throttle > 0.9, "up at once"); let mut secs = 1.0; while !f.boats[0].airborne && secs < 30.0 { w.run(&mut f, 0.5, DT, &burn); secs += 0.5; }
+    assert!(f.boats[0].airborne && secs > 2.0, "off in {secs}"); println!("balloon off the water in {secs} s");
+    w.run(&mut f, 12.0, DT, &burn); let y = f.boats[0].pos.y; assert!(y > 12.0 && y < 60.0, "{y}"); assert!(f.boats[0].fuel < 1.0);
+    // Low down she goes with the wind on the sea.
+    w.run(&mut f, 4.0, DT, &Input::default()); let v = f.boats[0].vel; let low = aloft(w.air.wind, f.boats[0].pos.y); assert!((vec2(v.x, v.z) - low).length() < 1.6, "{v:?} in {low:?}"); assert!(v.x > 2.5);
+    // Higher, with the wind of that height, which blows another way.
+    let mut i = 0; while f.boats[0].pos.y < 100.0 && i < 400 { w.run(&mut f, 0.5, DT, &burn); i += 1; } assert!(f.boats[0].pos.y >= 100.0, "{}", f.boats[0].pos.y);
+    for _ in 0..40 { let b = &f.boats[0]; let i = if b.pos.y < 100.0 { &burn } else if b.pos.y > 130.0 { &vent } else { &Input::default() }; w.run(&mut f, 0.5, DT, i); }
+    let b = &f.boats[0]; let (v, high) = (vec2(b.vel.x, b.vel.z), aloft(w.air.wind, b.pos.y)); assert!(b.pos.y > 70.0 && b.pos.y < 149.0, "{}", b.pos.y); let near = (-6..=6).map(|k| (v - aloft(w.air.wind, b.pos.y + k as f32 * 5.0)).length()).fold(9.0, f32::min); assert!(near < 1.0 && v.y > 2.0, "{v:?} in {high:?} at {}", b.pos.y);
+    let said = f.dials(0, w.fit).unwrap(); assert!(said.engine.contains("drifting") && said.engine.contains("over 150 m") && said.altitude > 60.0, "{}", said.engine);
+    // A sandbag gone, she rises of herself; vented, she comes down, and softly.
+    let y = f.boats[0].pos.y; for _ in 0..3 { let b = &mut f.boats[0]; b.st.heat = 0.5 + 0.3 * b.pos.y / spec(VesselId::Balloon).ceiling + 0.01; w.run(&mut f, 3.0, DT, &Input::default()); } let vy = f.boats[0].vel.y; assert!(vy.abs() < 0.6, "{vy}"); assert!(f.press(0, crate::input::Act::Make, &mut w.ev).is_some() && f.boats[0].bags == 1); w.run(&mut f, 3.0, DT, &Input::default()); assert!(f.boats[0].vel.y > vy + 0.3, "{} then {}", vy, f.boats[0].vel.y); let _ = y;
+    w.ev.clear(); let mut secs = 0.0; while f.boats[0].airborne && secs < 400.0 { w.run(&mut f, 0.5, DT, &vent); secs += 0.5; }
+    let b = &f.boats[0]; assert!(!b.airborne && b.hull == 1.0 && b.pos.y.abs() < 1.5, "down in {secs}: {} hull {}", b.pos.y, b.hull); println!("balloon down in {secs} s"); assert!(w.ev.iter().any(|e| matches!(e, Event::News(t, _) if t.contains("floats a while"))));
+    // Let alone on the water, she stays down.
+    w.run(&mut f, 20.0, DT, &Input::default()); assert!(!f.boats[0].airborne);
+}
+
+#[test]
+fn the_balloon_holds_at_her_anchor_and_lands_on_a_deck() {
+    let mut w = World::new(); w.air.wind = vec2(0.0, 7.0); let at = open(&w.land, 800.0); let deck = ramp(1e9, 4.0, 0.0, Vec3::ZERO); let mut f = fleet(VesselId::Balloon, at.with_y(4.0), 0.0); let burn = Input { up: true, ..Input::default() };
+    assert!(f.press(0, crate::input::Act::Grab, &mut w.ev).is_some() && f.boats[0].anchor); assert!(f.asks(0).iter().any(|a| a.1.contains("Haul in")));
+    w.on(&mut f, 60.0, Some(&burn), &deck); let b = &f.boats[0]; assert!(b.airborne && b.pos.y - 4.0 > 15.0 && b.pos.y - 4.0 < ROPE_TEST + 1.5, "{}", b.pos.y); assert!(b.pos.with_y(0.0).distance(at.with_y(0.0)) < ROPE_TEST + 2.0, "dragged her anchor {}", b.pos.with_y(0.0).distance(at.with_y(0.0)));
+    f.press(0, crate::input::Act::Grab, &mut w.ev); w.on(&mut f, 10.0, Some(&Input::default()), &deck); assert!(f.boats[0].pos.z - at.z > 30.0);
+    // Down onto a deck: she stands on it.
+    let vent = Input { down: true, ..Input::default() }; let mut secs = 0.0; while f.boats[0].airborne && secs < 300.0 { w.on(&mut f, 0.5, Some(&vent), &deck); secs += 0.5; }
+    let b = &f.boats[0]; assert!(!b.airborne && (b.pos.y - 4.0).abs() < 0.05 && b.hull == 1.0, "{} after {secs}", b.pos.y); let z = b.pos.z; w.on(&mut f, 5.0, None, &deck); assert!((f.boats[0].pos.z - z).abs() < 0.2);
+    assert_eq!(f.lamps(1.0).len(), 0); w.on(&mut f, 0.5, Some(&burn), &deck); assert_eq!(f.lamps(1.0).len(), 1);
+}
+const ROPE_TEST: f32 = 28.0;
+
+#[test]
+fn old_saves_read_and_new_ones_keep_what_is_new() {
+    let mut w = World::new(); let at = open(&w.land, 300.0); let mut f = fleet(VesselId::Balloon, at, 0.0); f.boats.push(Vessel::new(VesselId::Rover, at + vec3(30.0, 0.0, 0.0), 1.0)); f.boats[0].bags = 2; f.boats[0].anchor = true;
+    let text = serde_json::to_string(&f).unwrap(); let mut g: Fleet = serde_json::from_str(&text).unwrap(); assert!(g.boats[0].bags == 2 && g.boats[0].anchor && g.boats[1].id == VesselId::Rover); w.run(&mut g, 2.0, DT, &Input::default());
+    for b in &g.boats { assert!(b.pos.is_finite() && b.susp.iter().all(|s| s.is_finite())); }
+    // A save from before there were sandbags or wheels: it has neither word in it.
+    let mut old = fleet(VesselId::Tug, at, 0.0); old.boats.push(Vessel::new(VesselId::Skiff, at + vec3(30.0, 0.0, 0.0), 1.0)); let text = serde_json::to_string(&old).unwrap().replace(",\"bags\":0,\"anchor\":false", "");
+    assert!(!text.contains("bags") && !text.contains("anchor")); let g: Fleet = serde_json::from_str(&text).unwrap(); assert!(g.boats.len() == 2 && g.boats[0].id == VesselId::Tug && g.boats[0].bags == 0 && !g.boats[0].anchor);
+    // The names the old boats are saved under have not moved.
+    for (n, id) in ["skiff", "tug", "dinghy", "jetski", "speedboat", "sub", "hover", "srn6", "plane", "mbr2", "be12", "be200", "lun", "blimp", "v6"].into_iter().enumerate() { assert_eq!(VesselId::ALL[n].id(), id); assert_eq!(VesselId::from_id(id), Some(VesselId::ALL[n])); }
+}
+
+/// The figures the first fifteen were tuned to, which the owner would not have changed.
+#[test]
+fn the_old_boats_are_as_they_were() {
+    let was: [(f32, f32, f32, f32, f32, f32, f32); 15] = [(11.0, 0.9, 1.8, 0.22, 0.9, 0.28, 10.0), (10.0, 2.6, 5.0, 0.7, 0.42, 0.45, 200.0), (9.5, 1.6, 2.8, 0.3, 0.85, 0.3, 0.0), (22.0, 0.5, 1.0, 0.12, 1.5, 0.32, 60.0), (26.0, 1.3, 2.4, 0.2, 0.75, 0.4, 100.0), (8.0, 1.6, 3.0, 0.4, 0.55, 0.35, 20.0), (22.0, 0.9, 3.0, 0.18, 1.15, 0.95, 45.0), (27.0, 2.0, 4.6, 0.5, 0.55, 1.5, 1000.0),
+        (75.0, 6.0, 2.4, 0.3, 0.5, 0.35, 240.0), (60.0, 6.0, 2.6, 0.34, 0.42, 0.35, 560.0), (95.0, 7.5, 3.0, 0.42, 0.32, 0.4, 1100.0), (110.0, 8.5, 3.2, 0.46, 0.3, 0.4, 1200.0), (105.0, 11.0, 4.5, 0.9, 0.17, 0.6, 1200.0), (17.0, 3.2, 5.0, 0.75, 0.3, 1.2, 300.0), (21.0, 6.0, 10.0, 1.6, 0.14, 2.2, 1200.0)];
+    for (n, k) in was.into_iter().enumerate() { let (s, g) = (spec(VesselId::ALL[n]), fig(VesselId::ALL[n])); assert_eq!((s.speed, g.gather, g.coast, g.helm, g.turn, g.slip, s.tank), k, "{}", s.name); assert!(!s.rolls); }
+    assert_eq!(CRUISE, 0.7);
 }

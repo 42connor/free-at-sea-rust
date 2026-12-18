@@ -29,5 +29,11 @@ pub enum Event {
     Depth(f32), DugTo(f32), InCave, Ashore, AfloatByDark, Planted, LitLight, SawSpecies(Species), FoundPage(String), EnteredSea(SeaId), FoundVillage(u32),
     Boarded(VesselId), Flew, Built(PartId), Upgraded(PartId, u8), SizeReached(u32), DrainedRoom, MythMet(MythId), MythDone(MythId), GotRelic(Relic), MissionDone(String),
     LostLife(String), SharkTurned, RodeDolphin, ClearedTrash(u32), Raced(f32), ChapterClosed(u8), Ending(u8),
+    /// (MAKING) A sheet asked for by something used in the world: "make" the recipes, "smelter" the smelter at hand.
+    Open(&'static str),
+    /// (LAND) The sea has broken into a dry hole dug below its level, here.
+    Flooded(Vec3),
+    /// (BOSSES) A boss (its short name) has come to a new phase, 2 or 3; and one has fallen.
+    BossPhase(String, u8), BossDown(String),
 }
 pub type Events = Vec<Event>;

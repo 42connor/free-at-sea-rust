@@ -3,7 +3,8 @@ use super::*;
 pub(super) fn draw(p: &mut P, t: Tool) {
     match t {
         Tool::Hand => hand(p), Tool::Knife => knife(p), Tool::Spear => spear(p), Tool::Net => net(p), Tool::Telescope => telescope(p), Tool::Torch => torch(p),
-        Tool::Lamp => lantern(p), Tool::Shovel => shovel(p), Tool::Pick => pick(p), Tool::Drill => drill(p), Tool::Dredge => dredge(p), Tool::Horn => horn(p),
+        Tool::Lamp => lantern(p), Tool::Shovel => shovel(p), Tool::Pick | Tool::Axe => pick(p), Tool::Drill => drill(p), Tool::Dredge => dredge(p), Tool::Horn => horn(p),
+        Tool::Bow | Tool::Crossbow => crate::arms::held(p, t),
     }
 }
 const STEEL: u32 = 0xCBD4D8;

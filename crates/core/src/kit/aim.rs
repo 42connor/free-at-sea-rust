@@ -1,5 +1,5 @@
 //! Where the part in hand goes: the natural place nearest what is looked at, and why not, when it cannot (works.ts snapIn, landbuild.ts).
-use super::{index::{EDGE, FILL, FLOOR, Index, NONE, SIDES, cell_of, foot, part_slot, placed, slot_of, wants_under, wants_waterline}, shape::{shape, turned, unturned}, touch::{climb, in_the_way}, *};
+use super::{index::{EDGE, FILL, FLOOR, Index, NONE, SIDES, cell_of, foot, part_slot, placed, slot_of, wants_under, wants_waterline}, shape::{FENCE_HIGH, shape_of, turned, unturned}, touch::{climb, in_the_way}, *};
 use glam::Quat;
 
 /// How near the aim a place must be to be snapped to, metres; and, for a deck or a pontoon, how far out over open water one still goes on from the last.
@@ -17,7 +17,7 @@ pub const TAKEN: &str = "A part is there already";
 pub const STANDING: &str = "Somebody is standing there";
 pub const FULL: &str = "No more parts can be built";
 pub const BURIED: &str = "That is inside the ground";
-pub const LOOSE: &str = "Nothing to fix it to: start on a deck or a pontoon";
+pub const LOOSE: &str = "Nothing to fix it to: start on a deck, a pontoon or the earth";
 pub const OVERLAP: &str = "Another build is in the way";
 pub const REACH: &str = "Out of the drones' reach: build a Drone dock nearer";
 pub const UNDER: &str = "That goes under the water";
@@ -36,6 +36,13 @@ fn props(id: PartId) -> bool { filled(id) || hangs(id) || matches!(id, PartId::P
 fn backed(id: PartId) -> bool { use PartId::*; matches!(id, Roof | Bunk | Workbench | Labbench | Desk | Cot | Stall | Chest) }
 /// A tall thing on an edge, that shuts off what is behind it.
 fn tall(id: PartId) -> bool { spec(id).slot == Slot::Edge && spec(id).kg >= 60.0 }
+
+/// What the earth holds up by itself, set straight on it: a fence, a wall, a post, a lamp, a planter, a bench.
+pub fn earthy(id: PartId) -> bool { !foundation(id) && !hangs(id) && !matches!(spec(id).needs, "under" | "waterline") && !matches!(id, PartId::Roof | PartId::Awning | PartId::Vines | PartId::Cleat | PartId::Dock) }
+/// Where a part meets what it stands on, from its cell's foot-centre.
+pub fn sole(a: &Part) -> Vec3 { if spec(a.id).slot == Slot::Edge { turned(a.turn, Vec3::X * (CELL / 2.0)) } else { Vec3::ZERO } }
+/// How far over and under a part's foot the ground may be for it to stand on it: a fence's posts go down a way.
+fn give(id: PartId) -> (f32, f32) { if spec(id).slot == Slot::Edge { (0.3, 0.45) } else { (0.12, 0.16) } }
 
 /// Whether two parts hold on to one another where they stand.
 pub fn joined(a: &Part, b: &Part) -> bool {
@@ -56,7 +63,9 @@ pub fn joined(a: &Part, b: &Part) -> bool {
             || (climb(b.id, 0.0).is_some() && b.cell + SIDES[(b.turn % 4) as usize] + IVec3::Y == a.cell),
         (Edge, Edge) => {
             let over = |y: i32| borders(a, b.cell - IVec3::Y * y) && borders(a, b.cell + SIDES[(b.turn % 4) as usize] - IVec3::Y * y);
-            over(1) || over(-1) || (d.y == 0 && [a.cell, a.cell + SIDES[(a.turn % 4) as usize]].iter().any(|&c| borders(b, c)))
+            // On one level: about the same cell, or end to end along a line or round a corner (a fence across open ground).
+            let ends = |e: &Part| { let s = SIDES[(e.turn % 4) as usize]; let m = e.cell * 2 + IVec3::new(1, 0, 1) + s; [m + IVec3::new(s.z, 0, s.x), m - IVec3::new(s.z, 0, s.x)] };
+            over(1) || over(-1) || (d.y == 0 && ([a.cell, a.cell + SIDES[(a.turn % 4) as usize]].iter().any(|&c| borders(b, c)) || ends(a).iter().any(|p| ends(b).contains(p))))
         }
         (Edge, Fill) => borders(a, b.cell) || (b.id == PartId::Roof && borders(a, b.cell - IVec3::Y)) || (filled(b.id) && borders(a, b.cell + IVec3::Y)),
         (Fill, Fill) => {
@@ -72,7 +81,7 @@ fn holds(a: &Part, b: &Part) -> bool {
     let deck = (sb == Slot::Floor && b.cell == a.cell) || (filled(b.id) && b.cell == a.cell - IVec3::Y);
     match spec(a.id).slot {
         Slot::Floor => sb != Slot::Fill || props(b.id),
-        Slot::Edge => match sb { Slot::Floor => up == 0 || up == 1, Slot::Edge => up == -1 && tall(b.id), Slot::Fill => filled(b.id) && up == -1 },
+        Slot::Edge => match sb { Slot::Floor => up == 0 || up == 1, Slot::Edge => up == -1 && (tall(b.id) || (b.id == PartId::Fence && b.mark >= FENCE_HIGH && !tall(a.id))), Slot::Fill => filled(b.id) && up == -1 },
         Slot::Fill if filled(a.id) => sb == Slot::Floor || filled(b.id),
         Slot::Fill => match a.id {
             PartId::Roof => (sb == Slot::Edge && tall(b.id)) || b.id == PartId::Roof || filled(b.id) || b.id == PartId::Post,
@@ -102,6 +111,13 @@ struct Snap { cell: IVec3, turn: u8, d: f32 }
 fn facing(d: Vec3) -> u8 { ((yaw_of(d) / (PI / 2.0)).round() as i32).rem_euclid(4) as u8 }
 
 impl Structure {
+    /// Whether the ground itself holds a part: in a build that stands on land, with earth right under the part's foot.
+    pub(super) fn earthed(&self, land: &Land, a: &Part) -> bool {
+        if !self.grounded || !earthy(a.id) || !placed(a.cell) { return false; }
+        let w = self.root().transform_point3(foot(a.cell) + sole(a));
+        let (over, under) = give(a.id);
+        land.floor_under(w + Vec3::Y * over, over + under).is_some()
+    }
     /// How much less (or, under nought, more) natural a place is than its distance says, metres.
     fn taste(&self, a: &Part, from: IVec3) -> f32 {
         let ix = self.ix();
@@ -130,7 +146,7 @@ impl Structure {
         d
     }
     /// The place nearest a point of its own metres that the part would be held at.
-    fn snap(&self, hand: BarSlot, p: Vec3, look: u8, turn: u8, reach: f32) -> Option<Snap> {
+    fn snap(&self, hand: BarSlot, p: Vec3, look: u8, turn: u8, reach: f32, land: &Land) -> Option<Snap> {
         let ix = self.ix();
         let s = spec(hand.id);
         if ix.empty || !ix.near(p, reach + CELL) { return None; }
@@ -169,7 +185,9 @@ impl Structure {
                 let mut d = away + self.taste(&a, c);
                 if cell == c { d -= 0.24; }
                 if s.slot == Slot::Edge && e == facing { d -= if turn % 4 != 0 { 0.9 } else if centred { 0.5 } else { 0.14 }; }
-                if d > reach || best.as_ref().is_some_and(|b| b.d <= d) || !fits(&a) || !fixed(&self.parts, ix, &a) { continue; }
+                if d > reach || best.as_ref().is_some_and(|b| b.d <= d) || !fits(&a) { continue; }
+                // Held by what is built, or by the earth right where it is looked at: never a place on the ground a way off from the aim.
+                if !fixed(&self.parts, ix, &a) && !((if s.slot == Slot::Edge { away <= 0.8 } else { cell.x == c.x && cell.z == c.z }) && self.earthed(land, &a)) { continue; }
                 best = Some(Snap { cell, turn: a.turn, d });
             }
         } } }
@@ -213,7 +231,7 @@ impl Works {
                 let back = s.root().inverse();
                 let (o, w) = (back.transform_point3(from), back.transform_vector3(d));
                 let Some(p) = at(s, o, w) else { continue };
-                let Some(n) = s.snap(hand, p, facing(w), turn, reach) else { continue };
+                let Some(n) = s.snap(hand, p, facing(w), turn, reach, land) else { continue };
                 let k = n.d - if hit.is_some_and(|h| h.structure == s.id && h.t <= solid) { 0.36 } else { 0.0 };
                 if best.as_ref().is_none_or(|b| k < b.0) { best = Some((k, s, n)); }
             }
@@ -225,6 +243,18 @@ impl Works {
             let refusal = self.why_not(Some(s), s.pos.y, &root, &part, land, bodies);
             Some(Ghost { structure: Some(s.id), root, part, refusal, grounded: s.grounded })
         };
+        // A fence looked at with a fence in hand is raised: a rail higher where it stands, then on in the cell over it.
+        if hand.id == PartId::Fence { if let Some((s, mut q)) = hit.filter(|h| h.t <= solid + 1e-3).and_then(|h| { let s = self.get(h.structure)?; Some((s, *s.parts.get(h.part).filter(|q| q.id == PartId::Fence && q.built >= 1.0)?)) }) {
+            let (ix, root) = (s.ix(), s.root());
+            for _ in 0..24 { match ix.at(q.cell + IVec3::Y, part_slot(&q)).and_then(|n| s.parts.get(n)) { Some(o) if o.id == PartId::Fence && q.mark >= FENCE_HIGH => q = *o, _ => break } }
+            if q.mark.max(1) < FENCE_HIGH {
+                let part = Part { mark: q.mark.max(1) + 1, ..q };
+                let w = root.transform_point3(foot(q.cell) + sole(&q) + Vec3::Y * (q.mark.max(1) as f32 + 0.5));
+                return Some(Ghost { structure: Some(s.id), root, part, refusal: if land.solid(w) { BURIED } else { "" }, grounded: s.grounded });
+            }
+            let up = Part::new(hand, q.cell + IVec3::Y, q.turn);
+            if ix.edge(up.cell, up.turn as usize).is_none() { let refusal = self.why_not(Some(s), s.pos.y, &root, &up, land, bodies); return Some(Ghost { structure: Some(s.id), root, part: up, refusal, grounded: s.grounded }); }
+        } }
         let wide = foundation(hand.id) || hangs(hand.id);
         // What is struck, a hair short of it. Where a level comes first (a pontoon's, at the water), that is looked at.
         let level = |s: &Structure, o: Vec3, w: Vec3| s.level(hand.id, o, w).filter(|l| l.0 <= solid + 0.04).map(|l| l.1);
@@ -245,6 +275,7 @@ impl Works {
             (from.y > -3.0 && ground.is_none()).then(|| from + d * 2.5)
         } else { (d.y < -0.02).then(|| from + d * (-from.y / d.y)).filter(|p| (*p - from).length() <= solid) };
         let yaw = yaw_of(d) + turn as f32 * PI / 2.0;
+        let mut turned_to = 0u8;
         let (root, cell, grounded) = match (sea, ground) {
             (Some(p), _) => {
                 let bed = land.height(p.x, p.z);
@@ -253,16 +284,38 @@ impl Works {
             }
             (None, Some((t, _))) => {
                 let p = from + d * t;
-                // On the highest of the ground under it, so that no corner is in the hill.
-                let r = frame(p, yaw);
-                let top = [(0.0, 0.0), (0.0, CELL), (CELL, 0.0), (CELL, CELL)].iter().map(|&(x, z)| r.transform_point3(vec3(x, 1.5, z))).filter_map(|c| land.floor_under(c, 3.0)).fold(p.y, f32::max);
-                (frame(vec3(p.x, top + if spec(hand.id).slot == Slot::Floor { 0.1 } else { 0.02 }, p.z), yaw), IVec3::ZERO, true)
+                // On the grid of what stands on the land near by, so that fences and walls begun apart still meet; else as it is looked at.
+                let lined = self.list.iter().filter(|s| s.grounded && !s.ix().empty).map(|s| ((s.pos - p).length() - s.ix().reach, s)).filter(|k| k.0 < 18.0).min_by(|a, b| a.0.total_cmp(&b.0)).map(|k| k.1);
+                let r = match lined {
+                    Some(s) => { let q = s.root().inverse().transform_point3(p); let c = cell_of(q); let l = foot(IVec3::new(c.x, 0, c.z)); let at = s.root().transform_point3(vec3(l.x, q.y, l.z)); frame(at, s.yaw) }
+                    None if spec(hand.id).slot == Slot::Edge => { let q = Quat::from_rotation_y(-yaw); frame(p - q * (Vec3::X * (CELL / 2.0)), yaw) }
+                    None => frame(p, yaw),
+                };
+                if spec(hand.id).slot == Slot::Floor {
+                    // On the highest of the ground under it, so that no corner is in the hill.
+                    let top = [(0.0, 0.0), (0.0, CELL), (CELL, 0.0), (CELL, CELL)].iter().map(|&(x, z)| r.transform_point3(vec3(x, 1.5, z))).filter_map(|c| land.floor_under(c, 3.0)).fold(p.y, f32::max);
+                    (Mat4::from_translation(Vec3::Y * (top + 0.1 - r.w_axis.y)) * r, IVec3::ZERO, true)
+                } else {
+                    // An edge part on the edge nearest what is looked at, the one faced before the others; and all of it on the ground right under it.
+                    let back = r.inverse();
+                    let (q, w) = (back.transform_point3(p), back.transform_vector3(d));
+                    let faced = (facing(w) + turn) % 4;
+                    let e = if spec(hand.id).slot != Slot::Edge { (faced + if backed(hand.id) { 2 } else { 0 }) % 4 } else if lined.is_none() { 0 } else {
+                        (0..4u8).min_by(|a, b| { let far = |e: u8| (foot(IVec3::ZERO) + turned(e, Vec3::X * (CELL / 2.0)) - q).with_y(0.0).length() - if e == faced { if turn % 4 != 0 { 0.9 } else { 0.3 } } else { 0.0 }; far(*a).total_cmp(&far(*b)) }).unwrap_or(0)
+                    };
+                    turned_to = e;
+                    let sole = r.transform_point3(foot(IVec3::ZERO) + if spec(hand.id).slot == Slot::Edge { turned(e, Vec3::X * (CELL / 2.0)) } else { Vec3::ZERO });
+                    let y = land.floor_under(sole.with_y(p.y + 1.2), 2.4).unwrap_or(p.y);
+                    (Mat4::from_translation(Vec3::Y * (y + 0.02 - r.w_axis.y)) * r, IVec3::ZERO, true)
+                }
             }
             _ => match hit { Some(h) => (frame(h.at, yaw), IVec3::ZERO, false), None => return None },
         };
-        let part = Part::new(hand, cell, 0);
+        let part = Part::new(hand, cell, turned_to);
         let base = if grounded { root.w_axis.y } else { DECK_Y };
-        let refusal = if !foundation(hand.id) || (sea.is_none() && ground.is_none()) { self.loose(hand.id, hit) } else { self.why_not(None, base, &root, &part, land, bodies) };
+        // The earth holds what is set on it; the sea holds only what floats.
+        let held = foundation(hand.id) || (grounded && earthy(hand.id) && root.w_axis.y > -0.3);
+        let refusal = if !held || (sea.is_none() && ground.is_none()) { self.loose(hand.id, hit) } else { self.why_not(None, base, &root, &part, land, bodies) };
         Some(Ghost { structure: None, root, part, refusal, grounded })
     }
     /// What a part that found no place is told.
@@ -300,7 +353,7 @@ impl Works {
             let back = root.inverse();
             for b in bodies.iter().filter(|b| b.is_finite()) {
                 let l = unturned(part.turn, back.transform_point3(*b) - f);
-                for s in shape(part.id) {
+                for s in shape_of(part) {
                     let Some((lo, hi)) = in_the_way(part.id, s, l.y) else { continue };
                     let far = vec3(l.x - l.x.clamp(lo.x, hi.x), 0.0, l.z - l.z.clamp(lo.z, hi.z)).length();
                     if far < 0.2 && l.y + 0.1 < hi.y && l.y + 1.6 > lo.y { return STANDING; }

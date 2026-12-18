@@ -11,23 +11,29 @@ use glam::{Vec2, Vec3, vec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 mod caves;
+mod dug;
 mod field;
 mod grow;
 mod hash;
 mod mesh;
 mod paint;
 mod plan;
+mod reap;
 mod sites;
 #[cfg(test)]
 mod tests;
 mod world;
 use hash::{Map, fl, vn, vn3};
 use world::World;
+pub use reap::{Grown, Reap, grown_name, reap_of};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ground { Sand, Soil, Grass, Mud, Clay, Stone, OreRock, Bedrock, Ice, Snow, Lava, Coral, Marble }
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Dig { pub at: [f32; 3], pub r: f32 }
+/// One bite out of the ground. `kind` 0: a ball of `r` about `at` (and all an old save has). 1: a pit, its level floor `r` wide
+/// at `at`, a ramp `r` to each side climbing out of it along `way` for `long` metres at `rise`, all open up to `top` over the
+/// floor. 2: a gallery from `at` along `way` for `long`, `r` to each side and `top` high, its floor climbing at `rise`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Dig { pub at: [f32; 3], pub r: f32, #[serde(default)] pub kind: u8, #[serde(default)] pub way: [f32; 2], #[serde(default)] pub long: f32, #[serde(default)] pub top: f32, #[serde(default)] pub rise: f32 }
 #[derive(Clone, Copy, Debug)]
 pub struct Placed { pub kind: Scatter, pub pos: Vec3, pub yaw: f32, pub scale: f32, /// Multiplies the model's colour.
     pub tint: Vec3, /// A circle in the way of a body (metres; 0 none) and how high it stands.
@@ -53,7 +59,8 @@ const DIG_CELL: f32 = 8.0;
 struct Index { cells: Map<(i32, i32), Vec<u32>>, n: usize }
 #[derive(Clone)]
 pub struct Land { pub atlas: Arc<Atlas>, pub digs: Vec<Dig>, /// Goes up with every dig: what is meshed from an older one is stale.
-    pub rev: u32, world: Arc<World>, index: Arc<Index> }
+    pub rev: u32, world: Arc<World>, index: Arc<Index>, flood: Arc<dug::Flood>, reaped: Arc<reap::Reaped>, /// Goes up whenever growth is taken or comes back: what is drawn of an older one is stale (`cropped` says where).
+    pub crop: u32 }
 #[derive(Clone, Debug)]
 pub struct Site { pub pos: Vec3, pub name: String, pub about: String }
 
@@ -65,20 +72,21 @@ fn up(g: Vec2) -> Vec3 { vec3(-g.x, 1.0, -g.y).normalize() }
 
 impl Land {
     pub fn new(atlas: Arc<Atlas>, mut digs: Vec<Dig>) -> Self {
-        digs.retain(sound);
-        let mut l = Self { world: Arc::new(World::new(&atlas).plan()), atlas, digs: vec![], rev: 0, index: Arc::new(Index::default()) };
+        digs.retain(Dig::sound);
+        let mut l = Self { world: Arc::new(World::new(&atlas).plan()), atlas, digs: vec![], rev: 0, index: Arc::new(Index::default()), flood: Arc::default(), reaped: Arc::default(), crop: 0 };
         for d in digs { l.take(d); }
+        l.flooded();
         l
     }
     /// Adds a dig made elsewhere (a worker keeping up with the game): the ground as it would be had it been dug here.
     pub fn take(&mut self, d: Dig) {
-        if !sound(&d) { return; }
+        if !d.sound() { return; }
         if self.index.n == self.digs.len() {
-            let ix = Arc::make_mut(&mut self.index); let m = d.r + 2.0; let g = |v: f32| fl(v / DIG_CELL);
-            for j in g(d.at[2] - m)..=g(d.at[2] + m) { for i in g(d.at[0] - m)..=g(d.at[0] + m) { ix.cells.entry((i, j)).or_default().push(self.digs.len() as u32); } }
+            let ix = Arc::make_mut(&mut self.index); let (lo, hi) = d.bounds(); let g = |v: f32| fl(v / DIG_CELL);
+            for j in g(lo.z - 2.0)..=g(hi.z + 2.0) { for i in g(lo.x - 2.0)..=g(hi.x + 2.0) { ix.cells.entry((i, j)).or_default().push(self.digs.len() as u32); } }
             ix.n += 1;
         }
-        self.digs.push(d); self.rev += 1;
+        self.digs.push(d); self.rev += 1; self.soak(self.digs.len() - 1);
     }
     /// The digs that could reach a point. (Those pushed past `take` are gone through one by one.)
     #[inline] fn digs_by(&self, x: f32, z: f32) -> impl Iterator<Item = &Dig> {
@@ -111,14 +119,7 @@ impl Land {
         c
     }
     /// The same world with nothing dug.
-    fn bare(&self) -> Self { Self { digs: vec![], index: Arc::new(Index::default()), ..self.clone() } }
-    /// The same for what has been dug alone.
-    fn dug(&self, p: Vec3) -> f32 {
-        let mut c = f32::INFINITY; for d in self.digs_by(p.x, p.z) { c = soft(c, p.distance(d.at.into()) - d.r); } let mut c = c.min(2.0);
-        // Nothing cuts bedrock.
-        if c < 1.0 { let deep = self.world.high(p.x, p.z) - p.y; if deep > 40.0 { c = c.max(deep - bedrock(p.x, p.z)); } }
-        c
-    }
+    fn bare(&self) -> Self { Self { digs: vec![], index: Arc::new(Index::default()), flood: Arc::default(), ..self.clone() } }
     fn away(&self, p: Vec3) -> Vec3 { let e = 0.12; let f = |d: Vec3| self.hollow(p + d) - self.hollow(p - d); -vec3(f(Vec3::X * e), f(Vec3::Y * e), f(Vec3::Z * e)).normalize_or(Vec3::NEG_Y) }
 
     /// The ground's height from above (no caves): land above 0, seabed below. Must be fast: thousands of calls a frame.
@@ -264,39 +265,19 @@ impl Land {
     /// Takes a ball out of the ground if the tool can; what came up. `power` 0 shovel, 1 pick, 2 drill, 3 dredge.
     pub fn dig(&mut self, at: Vec3, r: f32, power: u8, rng: &mut crate::math::Rng) -> Result<Vec<(Item, u16)>, &'static str> {
         if !sane(at) || !r.is_finite() { return Err("Nothing to dig there"); }
-        let r = r.clamp(0.3, 6.0); let of = self.ground_at(at);
-        if of == Ground::Bedrock { return Err("Bedrock. Nothing cuts that"); }
-        if matches!(power, 0 | 3) { match of {
-            Ground::Stone | Ground::Lava | Ground::Marble => return Err("That is stone. It wants the pick or the drill"),
-            Ground::OreRock => return Err("That is deep rock. It wants the pick or the drill"),
-            Ground::Ice => return Err("Solid ice. The pick will start it"),
-            _ => {}
-        } }
+        let r = r.clamp(0.3, 6.0); let of = self.ground_at(at); dug::may_cut(of, power)?;
         // A pick takes the hardest rock in smaller bites.
         let r = if power == 1 && of == Ground::OreRock { r * 0.75 } else { r };
         let mut solid = 0u32; let mut all = 0u32;
         for k in 0..216 { let q = vec3((k % 6) as f32 - 2.5, (k / 6 % 6) as f32 - 2.5, (k / 36) as f32 - 2.5) / 2.5; if q.length_squared() > 1.0 { continue; } all += 1; solid += self.solid(at + q * r) as u32; }
         if solid == 0 { return Err("Nothing left to dig there"); }
         let m3 = 4.19 * r * r * r * solid as f32 / all.max(1) as f32;
-        let d = Dig { at: at.to_array(), r }; self.take(d);
-        let mut out: Vec<(Item, u16)> = vec![];
-        let mut give = |i: Item, n: f32, rng: &mut crate::math::Rng| { let k = n.floor() as u16 + rng.chance(n.fract()) as u16; if k > 0 { out.push((i, k)); } };
-        match of {
-            Ground::Sand | Ground::Mud => { give(Item::Shell, m3 * 0.16, rng); give(Item::Pearl, m3 * 0.0035, rng); give(Item::Scrap, m3 * 0.012, rng); }
-            Ground::Soil | Ground::Grass => { give(Item::Seed, m3 * 0.06, rng); give(Item::Stone, m3 * 0.08, rng); }
-            Ground::Clay => { give(Item::Scrap, m3 * 0.025, rng); give(Item::Stone, m3 * 0.1, rng); }
-            Ground::Coral => { give(Item::Shell, m3 * 0.4, rng); give(Item::Pearl, m3 * 0.008, rng); }
-            Ground::Stone | Ground::Marble => { give(Item::Stone, m3 * 0.4, rng); give(Item::Ore, m3 * 0.04, rng); }
-            Ground::Lava => { give(Item::Stone, m3 * 0.35, rng); give(Item::Ore, m3 * 0.1, rng); }
-            Ground::OreRock => { give(Item::Ore, m3 * 0.35, rng); give(Item::Stone, m3 * 0.2, rng); let deep = self.depth_in(at); if deep > 15.0 { give(Item::Gem, m3 * 0.02 * (deep / ORE).min(1.8), rng); } }
-            Ground::Ice | Ground::Snow | Ground::Bedrock => {}
-        }
-        Ok(out)
+        self.take(Dig::ball(at, r)); Ok(self.spoil(of, m3, at, rng))
     }
     /// The ground's mesh for one chunk. Runs in a worker.
     pub fn mesh(&self, lod: u8, x: i32, z: i32) -> GroundMesh { mesh::chunk(self, lod.min(LODS - 1), x, z) }
     /// Chunks whose mesh a dig changed (lod 0..LODS).
-    pub fn touched(&self, d: &Dig) -> Vec<(u8, i32, i32)> { if sound(d) { mesh::touched(self, d) } else { vec![] } }
+    pub fn touched(&self, d: &Dig) -> Vec<(u8, i32, i32)> { if d.sound() { mesh::touched(self, d) } else { vec![] } }
     /// What grows and stands on a chunk of lod 0. The same every time.
     pub fn scatter(&self, x: i32, z: i32) -> Vec<Placed> { if x.abs().max(z.abs()) > 6000 { return vec![]; } grow::scatter(self, x, z) }
     /// What is there to take on a chunk of lod 0: ids are stable, so what is taken can be remembered.
@@ -307,10 +288,10 @@ impl Land {
         // The widest thing that stands is a ship's hull, some 20 m to its side.
         let r = if r.is_finite() { r.clamp(0.0, 400.0) } else { 0.0 }; let m = r + 20.0; let g = |v: f32| fl(v / CHUNK);
         for cz in g(p.z - m)..=g(p.z + m) { for cx in g(p.x - m)..=g(p.x + m) {
-            let near = |q: &&world::Post| { let d = (q.0 - p).with_y(0.0).length_squared(); let l = r + q.1; d < l * l };
+            let near = |q: &&world::Post| { let d = (q.0 - p).with_y(0.0).length_squared(); let l = r + q.1; d < l * l && !self.gone(cx, cz, q.3 as usize) };
             // Nothing but a landmark reaches far out of its own chunk.
             let (x0, z0) = (cx as f32 * CHUNK, cz as f32 * CHUNK); let (dx, dz) = (p.x - p.x.clamp(x0, x0 + CHUNK), p.z - p.z.clamp(z0, z0 + CHUNK)); if dx * dx + dz * dz > (r + 4.0) * (r + 4.0) && !grow::landmark(self, cx, cz) { continue; }
-            if let Some(list) = self.world.posts(cx, cz, || grow::standing(self, cx, cz)) { out.extend(list.iter().filter(near).filter(|q| self.digs.is_empty() || self.dug(q.0 - Vec3::Y * 0.1) > 0.0)); }
+            if let Some(list) = self.world.posts(cx, cz, || grow::standing(self, cx, cz)) { out.extend(list.iter().filter(near).filter(|q| self.digs.is_empty() || self.dug(q.0 - Vec3::Y * 0.1) > 0.0).map(|q| (q.0, q.1, q.2))); }
         } }
         out
     }
@@ -334,7 +315,6 @@ impl Land {
 }
 /// The nearer of two digs' walls, run softly together where both are near, so no knife edge is left between two bites.
 #[inline] fn soft(a: f32, b: f32) -> f32 { let k = 0.3; let h = k - (a - b).abs(); if h > 0.0 { a.min(b) - h * h / (4.0 * k) } else { a.min(b) } }
-fn sound(d: &Dig) -> bool { sane(d.at.into()) && d.r > 0.0 && d.r < 50.0 }
 /// How far under the ground's own height bedrock lies: some fifty metres, a few more or less from place to place.
 fn bedrock(x: f32, z: f32) -> f32 { 49.0 + 4.2 * vn(x * 0.018, z * 0.018, 77) + 1.8 * vn(x * 0.05, z * 0.05, 78) }
 /// How far along a ray leaves a square.

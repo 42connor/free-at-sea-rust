@@ -30,12 +30,17 @@ ids! {
         Chest = "chest",
         /// New here: a trophy stand that shows a legend's relic and lends its power to the base.
         Plinth = "plinth",
+        /// MAKING's (make.rs): a brick furnace, the better bench, a stove that cooks, a rain barrel, a signal fire, and two looks in brick and iron.
+        Smelter = "smelter", Craftbench = "craftbench", Stove = "stove", Barrel = "barrel", Signal = "signal", Brickwall = "brickwall", Ironrail = "ironrail",
+        /// KIT's: a post-and-rail fence of timber for the earth or a deck's edge; laid on itself it stands a rail higher (its `mark` is how many high).
+        Fence = "fence",
     }
 }
 ids! {
     pub enum VesselId {
         Skiff = "skiff", Tug = "tug", Sailboat = "dinghy", Jetski = "jetski", Speedboat = "speedboat", Sub = "sub", Hover = "hover", Srn6 = "srn6",
         Plane = "plane", Mbr2 = "mbr2", Be12 = "be12", Be200 = "be200", Lun = "lun", Blimp = "blimp", V6 = "v6",
+        Rover = "rover", Quad = "quad", Truck = "truck", Balloon = "balloon",
     }
 }
 ids! {
@@ -51,6 +56,11 @@ ids! {
         Cod = "cod", Pollock = "pollock", CuckooWrasse = "cuckoo", Ballan = "ballan", Lumpsucker = "lumpsucker", KingCrab = "kingcrab", Lobster = "lobster", CurledOctopus = "curledoctopus",
         /// What walks the land after dark.
         Gaunt = "gaunt",
+        // Second round: what lives on the land, and more of the sea.
+        BeachCrab = "beachcrab", Goat = "goat", Boar = "boar", Deer = "deer", Monkey = "monkey", Lizard = "lizard", Monitor = "monitor", Tortoise = "tortoise", Rabbit = "rabbit", Rat = "rat", Snake = "snake",
+        Penguin = "penguin", ArcticFox = "arcticfox", PolarBear = "polarbear", Walrus = "walrus", Heron = "heron", Chicken = "chicken", Parrot = "parrot", Bat = "bat",
+        GreatWhite = "greatwhite", TigerShark = "tigershark", GiantGrouper = "giantgrouper", SeaSnake = "seasnake", Swordfish = "swordfish", Sunfish = "sunfish", Anglerfish = "anglerfish", Lanternfish = "lanternfish",
+        GiantSquid = "giantsquid", CombJelly = "combjelly", Otter = "otter", PilotWhale = "pilotwhale", BlueWhale = "bluewhale", Puffin = "puffin", Pelican = "pelican", Albatross = "albatross", Frigatebird = "frigatebird",
     }
 }
 ids! {
@@ -80,7 +90,7 @@ ids! {
     pub enum FindKind { Driftwood = "driftwood", Crate = "crate", ScrapPlate = "scrapplate", Drum = "drum", Stone = "stone", Shells = "shells", Oyster = "oyster", Kelp = "kelp", OreNodule = "orenodule", Fruit = "fruit", Page = "page", Bottle = "bottle", Trash = "trash", Cache = "cache" }
 }
 ids! {
-    pub enum Tool { Hand = "hand", Knife = "knife", Spear = "spear", Net = "net", Telescope = "telescope", Torch = "torch", Lamp = "lamp", Shovel = "shovel", Pick = "pick", Drill = "drill", Dredge = "dredgehose", Horn = "horn" }
+    pub enum Tool { Hand = "hand", Knife = "knife", Spear = "spear", Net = "net", Telescope = "telescope", Torch = "torch", Lamp = "lamp", Shovel = "shovel", Pick = "pick", Drill = "drill", Dredge = "dredgehose", Horn = "horn", Bow = "bow", Crossbow = "crossbow", Axe = "axe" }
 }
 ids! {
     pub enum VillageKind { Fishing = "fishing", Post = "post", Boatyard = "boatyard", Salt = "salt", Pearl = "pearl", Light = "light", Station = "station" }
@@ -97,5 +107,7 @@ ids! {
     }
 }
 ids! {
-    pub enum Relic { SuckerRing = "kraken-ring", SerpentScale = "serpent-scale", BackMoss = "island-moss", SternLantern = "dutchman-lantern", SealSkin = "selkie-skin", StormGlass = "stelmo-glass", DeepTooth = "leviathan-tooth" }
+    pub enum Relic { SuckerRing = "kraken-ring", SerpentScale = "serpent-scale", BackMoss = "island-moss", SternLantern = "dutchman-lantern", SealSkin = "selkie-skin", StormGlass = "stelmo-glass", DeepTooth = "leviathan-tooth",
+        /// (BOSSES) What each of the eight leaves: trophies for the plinth.
+        KrakenBeak = "boss-kraken", ScarJaw = "boss-oldscar", CaptainSabre = "boss-captain", ColossusEye = "boss-colossus", MotherClaw = "boss-mother", RocFeather = "boss-roc", WyrmFang = "boss-wyrm", SpawnLure = "boss-spawn" }
 }

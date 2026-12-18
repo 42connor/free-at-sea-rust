@@ -10,7 +10,7 @@ const fn n(id: &'static str, name: &'static str, branch: Branch, tier: u8, needs
 
 pub(super) static TREE: &[Node] = &[
     // ── Water: the first tools, and what a swimmer wears ──
-    n("knife", "Shell knife", Water, 1, &[], &[(Shell, 2), (Wood, 1)], Tool, "", &["Cuts kelp in a third of the time, and one more comes up", "Opens oysters faster", "A shark turns sooner"]),
+    n("knife", "Knife", Water, 1, &[], &[(Wood, 2), (Scrap, 1)], Tool, "", &["Cuts kelp in a third of the time, and one more comes up", "Opens oysters faster", "A shark turns sooner"]),
     n("telescope", "Telescope", Water, 1, &[], &[(Scrap, 2), (Shell, 1), (Wood, 1)], Tool, "", &["Raised to the eye, it names what is at the middle of its round", "Animals are entered in the Field Guide from 400 m off, not 25"]),
     n("net", "Hand net", Water, 2, &["knife"], &[(Kelp, 3), (Wood, 1)], Tool, "", &["Takes fish from a shoal in the water"]),
     n("mask", "Shell-glass mask", Water, 2, &["knife"], &[(Shell, 3), (Kelp, 1)], Gear, "face", &["8 seconds more breath", "The reef shelf, from 10 m down, comes within reach"]),
@@ -37,6 +37,8 @@ pub(super) static TREE: &[Node] = &[
     // ── Land ──
     n("torch", "Torch", Land, 1, &[], &[(Wood, 1), (Kelp, 1)], Tool, "", &["Burns a minute and a half once lit", "The Gaunts keep off its light", "It gutters before it dies, and drowns in a swim"]),
     n("fire", "Fire ring", Land, 2, &["torch"], &[(Stone, 2)], Knack, "", &["Lay a campfire ashore for 3 driftwood, and feed it", "The Gaunts keep well off, and it warms you"]),
+    n("bow", "Bow", Land, 2, &["torch"], &[(Wood, 3), (Kelp, 3)], Tool, "", &["Hold to draw, let go to loose: the longer the draw, the further and harder it flies", "Arrows are made with the bow in hand, and taken up again where they land", "Loosed beside a fire, an arrow goes out alight"]),
+    n("crossbow", "Crossbow", Land, 3, &["bow"], &[(Wood, 3), (Scrap, 3), (Kelp, 1)], Tool, "", &["Winds itself in a moment and a half, then shoots flat and hard at a press", "A bolt hits nearly twice as hard as an arrow", "Bolts are made of scrap with the crossbow in hand"]),
     n("boots", "Rope sandals", Land, 2, &["torch"], &[(Kelp, 3), (Wood, 1)], Gear, "feet", &["Walk and run a fifth faster on land and deck", "Worn in place of fins"]),
     n("smoke", "Smoking rack", Land, 3, &["fire"], &[(Wood, 3), (Stone, 2)], Knack, "", &["Every meal feeds half as much again"]),
     n("cache", "Beach cache", Land, 3, &["fire"], &[(Wood, 4), (Stone, 2)], Knack, "", &["Carry 4 more: the heavy things wait at the tide line"]),
@@ -64,6 +66,10 @@ pub(super) static TREE: &[Node] = &[
     n("blimp", "Blimp", Air, 6, &["plane"], &[(Kelp, 8), (Scrap, 5), (Ore, 1)], Fitting, "", &["Rises and sinks at any speed or none: it hangs where it is", "The wind carries it"]),
     n("be12", "Be-12 Chayka", Air, 7, &["mbr2"], &[(Scrap, 12), (Ore, 5), (Pearl, 1)], Fitting, "", &["The gull-winged rescue amphibian: twin turboprops, quick on the climb"]),
     n("v6", "SSSR-V6 airship", Air, 7, &["blimp"], &[(Kelp, 14), (Scrap, 10), (Ore, 4)], Fitting, "", &["The largest Soviet airship, and ponderous on the helm"]),
+    n("balloon", "Hot air balloon", Air, 3, &["dinghy"], &[(Kelp, 8), (Wood, 4), (Scrap, 2)], Fitting, "", &["Burn to rise, vent to sink: the wind does the rest", "It blows another way at each height, so choose your height to choose your way", "Ask for it on the Boats sheet"]),
+    n("quad", "Quad bike", Boat, 3, &["tug"], &[(Scrap, 4), (Kelp, 2)], Fitting, "", &["Light and quick over sand and grass", "Ask for it on the Boats sheet: it is put ashore, or on your deck"]),
+    n("rover", "Land rover", Boat, 4, &["quad"], &[(Scrap, 7), (Wood, 3)], Fitting, "", &["A tough open 4x4 for the islands", "Stow your bag at its deck and it goes home to the store"]),
+    n("truck", "Truck", Boat, 5, &["rover"], &[(Scrap, 12), (Wood, 6)], Fitting, "", &["Slow, climbs in a low gear, and carries a great deal on its bed"]),
     n("be200", "Be-200 water bomber", Air, 8, &["be12"], &[(Scrap, 16), (Ore, 8), (Pearl, 2)], Fitting, "", &["A jet amphibian, and the fastest way anywhere"]),
     n("lun", "Lun ekranoplan", Air, 9, &["be200"], &[(Scrap, 24), (Ore, 12), (Pearl, 3)], Fitting, "", &["The Caspian Sea Monster: skims a few metres over the sea on its own cushion of air", "Turns as wide as a ship"]),
     // ── Building ──

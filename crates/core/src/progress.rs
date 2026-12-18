@@ -6,11 +6,13 @@
 use crate::{body::{Body, Fit, Mode}, clock::{self, Clock}, event::{Cue, Event, Events, Tone}, ids::*, input::Difficulty, items::*, kit, life, seas, solid::On, vessel::{self, Fittings}};
 use serde::{Deserialize, Serialize};
 mod arc;
+mod coach;
 mod lore;
 #[cfg(test)]
 mod tests;
 mod tree;
 use arc::{By, CHAPTERS, Chapter, ENDINGS, GOALS, RANKS, STANDING, Step, Where};
+pub use coach::{Coach, STUCK, Seek, getting, keyed, keys_in, mark, tool_about, tool_getting};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Branch { Water, Deep, Land, Boat, Air, Building, People }
@@ -58,6 +60,8 @@ pub struct Progress {
     /// The day as heard here: kept in step by `dt` and every dawn.
     clock: Clock,
     #[serde(skip)] now: Now,
+    /// How long the same thing has been asked, and which steps of the open chapter have been said to be done (coach.rs).
+    #[serde(skip)] lingered: coach::Lingered, #[serde(skip)] ticked: Option<(u8, u8)>,
 }
 /// How things stood with the body at the last step: what the line goes by.
 #[derive(Clone, Debug)]
@@ -98,6 +102,8 @@ pub fn relic_power(r: Relic) -> &'static str {
         Relic::SealSkin => "The cold hardly finds you, and you swim a tenth faster",
         Relic::StormGlass => "A blue spark in the engine: the tug runs as if it were tuned",
         Relic::DeepTooth => "The deep lets you by: 10 seconds more breath, and a sub that bears more water over it",
+        // (BOSSES) Trophies: they lend nothing but the telling.
+        Relic::KrakenBeak | Relic::ScarJaw | Relic::CaptainSabre | Relic::ColossusEye | Relic::MotherClaw | Relic::RocFeather | Relic::WyrmFang | Relic::SpawnLure => "A trophy: set it on a plinth, where it can be seen",
     }
 }
 
@@ -178,7 +184,7 @@ impl Progress {
     }
     /// What the hand can hold, in the order it goes round them. The shovel is the one tool there from the start.
     pub fn tools(&self) -> Vec<Tool> {
-        [Tool::Hand, Tool::Knife, Tool::Spear, Tool::Net, Tool::Shovel, Tool::Pick, Tool::Drill, Tool::Dredge, Tool::Telescope, Tool::Torch, Tool::Lamp, Tool::Horn].into_iter().filter(|&t| matches!(t, Tool::Hand | Tool::Shovel) || self.knows(t.id())).collect()
+        [Tool::Hand, Tool::Knife, Tool::Spear, Tool::Net, Tool::Shovel, Tool::Pick, Tool::Drill, Tool::Dredge, Tool::Telescope, Tool::Torch, Tool::Lamp, Tool::Horn, Tool::Bow, Tool::Crossbow].into_iter().filter(|&t| matches!(t, Tool::Hand | Tool::Shovel) || self.knows(t.id())).collect()
     }
     /// Whether a part or a boat may be made, and if not which node opens it (its id).
     /// What keeps the sea out, and what pumps it out, wait for the hull plating (loop.md) whatever the kit says of them.
@@ -199,7 +205,9 @@ impl Progress {
         for e in happened { self.hear(e, body, out); }
         while let Some(&mark) = SIZES.get(self.count("sizes") as usize) { if size < mark { break; } self.add("sizes", 1); self.earn(SIZE, &format!("Home has grown to {mark}"), out); }
         self.settle(out);
+        self.tick_off(out);
         self.close(out);
+        self.linger(dt);
         // A card waits until whoever reads it is out of the water.
         if self.cards.is_empty() && (!body.wet || matches!(body.mode, Mode::Helm(_))) { while let Some(key) = self.unread.first() { if let Some(c) = self.card(key) { self.cards.push(c); break; } self.unread.remove(0); } }
     }

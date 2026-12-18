@@ -9,8 +9,12 @@ use super::{dom::*, *};
 use fas_core::{event::{Cue, Tone}, kit::PAINTS, progress::GoalView};
 use std::{cell::Cell, rc::Rc};
 use web_sys::HtmlElement;
+mod more;
 mod parts;
 mod says;
+pub mod chat;
+use more::*;
+pub(crate) use more::{BOATS_KEY, key_cap, key_word, keyed_html, set_steps_done, tool_name};
 use parts::*;
 use says::*;
 
@@ -21,7 +25,7 @@ pub fn key_for(a: &Act) -> Option<&'static str> {
     Some(match a {
         Act::Use | Act::Sleep => "use", Act::Jump | Act::Right => "up", Act::NextTool | Act::Hold(_) => "tool", Act::Light => "light", Act::Fire => "fire", Act::Eat => "eat", Act::Stow => "stow",
         Act::Make => "make", Act::Grab | Act::Tow => "grab", Act::Feed => "feed", Act::Horn => "horn", Act::Refuel => "refuel", Act::EmptyHand => "empty", Act::Style => "style", Act::Paint(_) => "paint",
-        Act::Turn => "turn", Act::Pass => "pass", Act::Remove => "remove", Act::Copy => "copy", Act::Undo => "undo", Act::Upgrade => "upgrade", Act::View => "view", Act::ScopeStep(_) => "scope",
+        Act::Turn => "turn", Act::Pass => "pass", Act::Remove => "remove", Act::Copy => "copy", Act::Undo => "undo", Act::Upgrade => "upgrade", Act::View => "view", Act::ScopeStep(_) => "scope", Act::Cast => "cast",
         _ => return None,
     })
 }
@@ -41,6 +45,8 @@ pub struct HudUi {
     hidden: Cls, scoped: Cls, unsaid: Attr, cues: Cues, now: Now, goal: Goal, purse: Purse, compass: Compass, warn: Show, warn_t: Txt, myth: Myth,
     aim: Aim, prompts: Vec<PromptRow>, keys: u32, vitals: Vitals, bar: BarUi, helm: Helm,
     toasts: Toasts, floats: Floats, banner: Banner, fade: Fade, scope: Scope, fps: Show, fps_t: Txt,
+    /// (UX) The tools owned, a boss's bar, every key while F1 is held, the first steps, and the key for Boats.
+    kit: Kit, boss: Boss, help: KeysHelp, tour: Tour, doors: Doors,
 }
 impl HudUi {
     pub fn new(root: &web_sys::HtmlElement, out: Sink) -> Self {
@@ -67,9 +73,10 @@ impl HudUi {
         let bar = BarUi::new(&low, &out);
         let helm = Helm::new(&low);
         let banner = Banner::new(&hud);
+        let (kit, boss, tour, help, doors) = (Kit::new(&hud), Boss::new(&hud), Tour::new(&hud), KeysHelp::new(&hud), Doors::new(&out));
         let fps = add(&hud, "div", "fps num"); attr(&fps, "aria-hidden", "true");
         let fade = Fade::new(root);
-        Self { hidden: Cls::new(&hud, "away"), scoped: Cls::new(&hud, "scoped"), unsaid: Attr::new(&hud, "aria-hidden"), cues, now, goal, purse, compass, warn: Show::new(&warn), warn_t, myth, aim, prompts, keys: 0, vitals, bar, helm, toasts, floats, banner, fade, scope, fps_t: Txt::new(&fps), fps: Show::new(&fps) }
+        Self { hidden: Cls::new(&hud, "away"), scoped: Cls::new(&hud, "scoped"), unsaid: Attr::new(&hud, "aria-hidden"), cues, now, goal, purse, compass, warn: Show::new(&warn), warn_t, myth, aim, prompts, keys: 0, vitals, bar, helm, toasts, floats, banner, fade, scope, fps_t: Txt::new(&fps), fps: Show::new(&fps), kit, boss, help, tour, doors }
     }
     pub fn frame(&mut self, h: &Hud, events: &[Event], s: &Settings, dt: f32) {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
@@ -100,6 +107,11 @@ impl HudUi {
         self.floats.frame(dt);
         self.banner.frame(dt);
         self.fade.frame(dt);
+        self.kit.frame(h, s, fresh, scoped);
+        self.boss.frame(h, dt);
+        self.tour.frame(h, s, fresh, dt);
+        self.help.frame(h, s, fresh);
+        self.doors.frame(s, fresh);
     }
     fn hear(&mut self, e: &Event) {
         match e {
@@ -114,7 +126,7 @@ impl HudUi {
         }
     }
     /// Off while a sheet or the start screen is up, and for pictures. The fade stays.
-    pub fn visible(&mut self, on: bool) { if !on && !self.hidden.get() { touch::let_go(); } self.hidden.set(!on); self.goal.shown(on); self.unsaid.set(if on { "false" } else { "true" }); }
+    pub fn visible(&mut self, on: bool) { if !on && !self.hidden.get() { touch::let_go(); } self.hidden.set(!on); self.goal.shown(on); self.help.shown(on); self.doors.shown(on); if on { self.tour.again(); } self.unsaid.set(if on { "false" } else { "true" }); }
     /// The small counter in the corner, when asked for.
     pub fn stats(&mut self, text: &str) { self.fps.set(!text.is_empty()); self.fps_t.set(text); }
     /// Words from the shell ("Saved").

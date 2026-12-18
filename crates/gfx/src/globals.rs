@@ -2,12 +2,14 @@
 use bytemuck::{Pod, Zeroable};
 use fas_draw::{Camera, Frame};
 use glam::{DMat4, Mat4, Vec2, Vec3, Vec4, vec2};
-pub const LIGHTS: usize = 16; pub const WAKES: usize = 16; pub const RIPPLES: usize = 16; pub const DRY: usize = 8;
+pub const LIGHTS: usize = 16; pub const WAKES: usize = 16; pub const RIPPLES: usize = 16; pub const DRY: usize = 8; pub const HOLES: usize = 16;
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct Globals {
     pub view_proj: Mat4, pub inv_view_proj: Mat4, pub shadow: [Mat4; 3], pub shadow_far: Vec4, pub eye: Vec4, pub sun_dir: Vec4, pub sun: Vec4, pub zenith: Vec4, pub horizon: Vec4, pub deep: Vec4, pub sea: Vec4, pub wind: Vec4, pub time: Vec4, pub screen: Vec4,
     pub trains: [Vec4; 4], pub lights: [Vec4; LIGHTS * 2], pub counts: Vec4, pub wakes: [Vec4; WAKES * 2], pub ripples: [Vec4; RIPPLES], pub dry: [Vec4; DRY * 2],
+    /// Added by SEA: dry dug space below the sea's level, spheres (x, y, z, radius); then how many, and 1 when the eye is in one.
+    pub holes: [Vec4; HOLES], pub hole_n: Vec4,
 }
 pub const COMMON: &str = include_str!("shaders/common.wgsl");
 
@@ -49,7 +51,8 @@ impl Globals {
         let s = &f.sky;
         let v = |c: Vec3, w: f32| Vec4::new(sane(c.x), sane(c.y), sane(c.z), sane(w));
         let calm = sane(f.sea.calm); let time = sane(f.time);
-        let dry = f.dry.iter().any(|(a, b)| e.pos.cmpge(*a).all() && e.pos.cmple(*b).all());
+        let in_hole = f.holes.iter().take(HOLES).any(|h| Vec3::new(h[0], h[1], h[2]).distance(e.pos) < h[3]);
+        let dry = in_hole || f.dry.iter().any(|(a, b)| e.pos.cmpge(*a).all() && e.pos.cmple(*b).all());
         self.view_proj = e.view_proj; self.inv_view_proj = e.inverse;
         self.eye = v(e.pos, if !dry && e.pos.y < swell(e.pos.x, e.pos.z, time, calm) { 1.0 } else { 0.0 });
         self.sun_dir = v(s.sun_dir.normalize_or(Vec3::Y), s.night); self.sun = v(s.sun, s.overcast);
@@ -74,6 +77,10 @@ impl Globals {
         for (k, w) in f.wakes.iter().take(WAKES).enumerate() { self.wakes[k * 2] = Vec4::new(sane(w.pos.x), sane(w.pos.y), sane(w.yaw), sane(w.speed)); self.wakes[k * 2 + 1] = Vec4::new(sane(w.width), 0.0, 0.0, 0.0); }
         for (k, r) in f.ripples.iter().take(RIPPLES).enumerate() { self.ripples[k] = Vec4::new(sane(r.pos.x), sane(r.pos.y), sane(r.age), sane(r.strength)); }
         for (k, (a, b)) in f.dry.iter().take(DRY).enumerate() { self.dry[k * 2] = v(*a, 0.0); self.dry[k * 2 + 1] = v(*b, 0.0); }
+        let mut holes = 0;
+        for h in f.holes.iter().filter(|h| h.iter().all(|v| v.is_finite()) && h[3] > 0.0).take(HOLES) { self.holes[holes] = Vec4::from_array(*h); holes += 1; }
+        for h in &mut self.holes[holes..] { *h = Vec4::ZERO; }
+        self.hole_n = Vec4::new(holes as f32, if in_hole { 1.0 } else { 0.0 }, 0.0, 0.0);
         self.counts = Vec4::new(n as f32, f.wakes.len().min(WAKES) as f32, f.ripples.len().min(RIPPLES) as f32, f.dry.len().min(DRY) as f32);
     }
 }

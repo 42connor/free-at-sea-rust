@@ -1,5 +1,5 @@
 //! Setting parts down, taking them away, raising machines, emptying what has piled up, and what a storm breaks.
-use super::{aim::{drowned, fixed, neighbours}, index::{FILL, Index, part_slot, solid, under}, *};
+use super::{aim::{drowned, fixed, neighbours, sole}, index::{FILL, Index, foot, part_slot, solid, under}, shape::{FENCE_HIGH, shape_of, turned}, *};
 
 /// What taking a part away gives back of what it cost (blocks.ts GIVES_BACK).
 const GIVES_BACK: f32 = 0.75;
@@ -12,7 +12,8 @@ pub const HANGING: &str = "That would leave something hanging";
 
 /// One set down by hand, to be undone.
 #[derive(Clone, Copy, Debug)]
-pub struct Put { of: u32, cell: IVec3, slot: usize, id: PartId, free: bool }
+pub struct Put { of: u32, cell: IVec3, slot: usize, id: PartId, free: bool, /// A fence laid on a fence: undone by taking that one rail off again.
+    raised: bool }
 
 /// A structure as it was before a change: what its rooms are carried over from.
 struct Was { ix: Index, parts: Vec<Part>, sea: Vec<(IVec3, f32)> }
@@ -23,7 +24,48 @@ fn spent(p: &Part) -> Vec<(Item, u16)> {
     for m in 1..p.mark.max(1) {
         for (i, n) in upgrade_cost(p.id, m).unwrap_or_default() { match bill.iter_mut().find(|b| b.0 == i) { Some(b) => b.1 += n, None => bill.push((i, n)) } }
     }
+    // A fence is paid for once for each rail it is high.
+    if p.id == PartId::Fence { for b in &mut bill { b.1 = b.1.saturating_mul(p.mark.clamp(1, FENCE_HIGH) as u16); } }
     bill
+}
+
+/// Whether a part in a style is of wood, and burns.
+pub fn wooden(id: PartId, style: u8) -> bool {
+    use PartId::*;
+    match id {
+        Floor | Stair | Post | Ladder | Gate => style == 0,
+        Wall | Window | Door => style <= 1,
+        Rail => style != 1,
+        Roof => style == 3,
+        Fence | Bunk | Table | Planter | Workbench | Stall | Desk | Bench | Chest | Flowers | Awning | Cot | Vines | Palm | Barrel => true,
+        _ => false,
+    }
+}
+/// The middle of a part, in its structure's own metres.
+fn middle(p: &Part) -> Vec3 {
+    let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    for s in shape_of(p) { lo = lo.min(s.lo); hi = hi.max(s.hi); }
+    foot(p.cell) + if lo.is_finite() && hi.is_finite() { turned(p.turn, (lo + hi) / 2.0) } else { sole(p) }
+}
+/// The parts in pieces: each lot that holds together, by their numbers.
+fn pieces_of(parts: &[Part], ix: &Index) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; parts.len()];
+    let mut pieces: Vec<Vec<usize>> = vec![];
+    let mut next = vec![];
+    for n in 0..parts.len() {
+        if seen[n] { continue; }
+        seen[n] = true;
+        let mut piece = vec![n];
+        let mut k = 0;
+        while k < piece.len() {
+            next.clear();
+            neighbours(parts, ix, piece[k], &mut next);
+            for &m in &next { if !seen[m] { seen[m] = true; piece.push(m); } }
+            k += 1;
+        }
+        pieces.push(piece);
+    }
+    pieces
 }
 
 impl Structure {
@@ -74,11 +116,25 @@ impl Works {
     pub fn place(&mut self, g: &Ghost, free: bool) -> Option<u32> {
         if !g.refusal.is_empty() || !g.root.is_finite() { return None; }
         let mut part = g.part;
-        (part.turn, part.mark, part.stock) = (part.turn % 4, 1, 0.0);
+        // Whatever is built is solid.
+        (part.turn, part.stock, part.pass) = (part.turn % 4, 0.0, false);
         let k = match g.structure {
-            Some(id) => { let k = self.slot(id)?; if self.list[k].find(part.cell, part_slot(&part)).is_some() { return None; } k }
+            Some(id) => {
+                let k = self.slot(id)?;
+                if let Some(n) = self.list[k].find(part.cell, part_slot(&part)) {
+                    // A fence on a fence: the one that stands is a rail higher.
+                    let q = *self.list[k].parts.get(n)?;
+                    if part.id != PartId::Fence || q.id != PartId::Fence || q.built < 1.0 || q.mark.max(1) >= FENCE_HIGH { return None; }
+                    self.list[k].edit(|parts| if let Some(p) = parts.get_mut(n) { p.mark = p.mark.max(1) + 1; });
+                    self.undone.push(Put { of: id, cell: q.cell, slot: part_slot(&q), id: q.id, free, raised: true });
+                    if self.undone.len() > UNDO { self.undone.remove(0); }
+                    self.sum();
+                    return Some(id);
+                }
+                k
+            }
             None => {
-                if !aim::foundation(part.id) { return None; }
+                if !(aim::foundation(part.id) || (g.grounded && aim::earthy(part.id))) { return None; }
                 let at = g.root.w_axis.truncate();
                 let pos = if g.grounded { at } else { at.with_y(DECK_Y) };
                 let yaw = yaw_of(g.root.transform_vector3(Vec3::X));
@@ -87,10 +143,11 @@ impl Works {
                 self.list.len() - 1
             }
         };
+        part.mark = 1;
         let s = &mut self.list[k];
         part.built = if !free && drowned(s.pos.y, part.cell) { 0.0 } else { 1.0 };
         s.edit(|parts| parts.push(part));
-        self.undone.push(Put { of: s.id, cell: part.cell, slot: part_slot(&part), id: part.id, free });
+        self.undone.push(Put { of: s.id, cell: part.cell, slot: part_slot(&part), id: part.id, free, raised: false });
         if self.undone.len() > UNDO { self.undone.remove(0); }
         self.knit(k, &part);
         self.sum();
@@ -136,26 +193,12 @@ impl Works {
             if !aim::foundation(p.id) && fixed(&s.parts, s.ix(), p) && !fixed(&parts, &ix, p) { return Err(HOLDS); }
         }
         // What is left, in pieces.
-        let mut seen = vec![false; parts.len()];
-        let mut pieces: Vec<Vec<usize>> = vec![];
-        let mut next = vec![];
-        for n in 0..parts.len() {
-            if seen[n] { continue; }
-            seen[n] = true;
-            let mut piece = vec![n];
-            let mut k = 0;
-            while k < piece.len() {
-                next.clear();
-                neighbours(&parts, &ix, piece[k], &mut next);
-                for &m in &next { if !seen[m] { seen[m] = true; piece.push(m); } }
-                k += 1;
-            }
-            pieces.push(piece);
-        }
+        let mut pieces = pieces_of(&parts, &ix);
         if let Some(big) = (0..pieces.len()).max_by_key(|&k| (pieces[k].len(), std::cmp::Reverse(k))) { pieces.remove(big); }
         // A piece on its own has to stand or float by itself: not a deck left in the air.
         let low = if s.grounded { ix.lo.y } else { (1.5 - s.pos.y).div_euclid(RISE) as i32 };
-        let stands = |n: &usize| parts.get(*n).is_some_and(|p| spec(p.id).walk == Walk::Stand && p.cell.y <= low);
+        // On land whatever reaches down to the lowest storey stands on the earth, fence or wall or deck.
+        let stands = |n: &usize| parts.get(*n).is_some_and(|p| (s.grounded || spec(p.id).walk == Walk::Stand) && p.cell.y <= low);
         if pieces.iter().any(|piece| !piece.iter().any(stands)) { return Err(HANGING); }
         Ok(pieces)
     }
@@ -172,35 +215,87 @@ impl Works {
         let was = self.list[k].was();
         let mut parts = was.parts.clone();
         parts.remove(hit.part);
-        let mut of = vec![0usize; parts.len()];
-        for (n, piece) in pieces.iter().enumerate() { for &m in piece { of[m] = n + 1; } }
-        let pick = |n: usize| parts.iter().zip(&of).filter(|(_, o)| **o == n).map(|(p, _)| *p).collect::<Vec<_>>();
-        let s = &mut self.list[k];
-        s.parts = pick(0);
-        s.follow(&[&was]);
-        for n in 1..=pieces.len() {
-            let id = self.new_id();
-            let s = &self.list[k];
-            let mut o = Structure { id, pos: s.pos, yaw: s.yaw, parts: pick(n), grounded: s.grounded, lift: s.lift, lean: s.lean, vel: s.vel, rev: 0, sea: vec![], run: Run { sink: s.run.sink, was: s.run.was, dt: s.run.dt, seen: s.run.seen, ..Run::default() } };
-            o.follow(&[&was]);
-            for u in &mut self.undone { if u.of == hit.structure && o.find(u.cell, u.slot).is_some() { u.of = id; } }
-            self.list.push(o);
-        }
-        self.list.retain(|s| !s.parts.is_empty());
+        self.split(k, hit.structure, &was, parts, &pieces);
         self.undone.retain(|u| !(u.of == hit.structure && u.cell == part.cell && u.slot == part_slot(&part)));
         self.sum();
         Some((part, back))
+    }
+    /// Leaves a structure with `parts`, less the `pieces` of them (by their numbers) that have come away: each of those a build of its own.
+    fn split(&mut self, k: usize, id: u32, was: &Was, parts: Vec<Part>, pieces: &[Vec<usize>]) {
+        let mut of = vec![0usize; parts.len()];
+        for (n, piece) in pieces.iter().enumerate() { for &m in piece { if let Some(o) = of.get_mut(m) { *o = n + 1; } } }
+        let pick = |n: usize| parts.iter().zip(&of).filter(|(_, o)| **o == n).map(|(p, _)| *p).collect::<Vec<_>>();
+        let s = &mut self.list[k];
+        s.parts = pick(0);
+        s.follow(&[was]);
+        for n in 1..=pieces.len() {
+            let new = self.new_id();
+            let s = &self.list[k];
+            let mut o = Structure { id: new, pos: s.pos, yaw: s.yaw, parts: pick(n), grounded: s.grounded, lift: s.lift, lean: s.lean, vel: s.vel, rev: 0, sea: vec![], run: Run { sink: s.run.sink, was: s.run.was, dt: s.run.dt, seen: s.run.seen, ..Run::default() } };
+            o.follow(&[was]);
+            for u in &mut self.undone { if u.of == id && o.find(u.cell, u.slot).is_some() { u.of = new; } }
+            self.list.push(o);
+        }
+        self.list.retain(|s| !s.parts.is_empty());
     }
     /// Takes away the last set down and gives back all it cost. None when there is nothing to undo, or something has been built on it since.
     pub fn undo(&mut self) -> Option<Vec<(Item, u16)>> {
         while let Some(u) = self.undone.last().copied() {
             // Not what has been taken away since, nor a machine that has been raised.
+            if u.raised {
+                self.undone.pop();
+                let Some((k, n)) = self.slot(u.of).and_then(|k| Some((k, self.list[k].find(u.cell, u.slot).filter(|&n| self.list[k].parts.get(n).is_some_and(|p| p.id == u.id && p.mark > 1))?))) else { continue };
+                self.list[k].edit(|parts| if let Some(p) = parts.get_mut(n) { p.mark -= 1; });
+                self.sum();
+                return Some(if u.free { vec![] } else { cost(u.id, 0) });
+            }
             let at = self.get(u.of).and_then(|s| s.find(u.cell, u.slot).filter(|&n| s.parts.get(n).is_some_and(|p| p.id == u.id && p.mark <= 1)));
             let Some(part) = at else { self.undone.pop(); continue };
             let (part, _) = self.remove(&Hit { t: 0.0, at: Vec3::ZERO, normal: Vec3::Y, structure: u.of, part })?;
             return Some(if u.free { vec![] } else { cost(part.id, part.style) });
         }
         None
+    }
+    /// Every built part of wood within `r` of a point: (structure, part, the middle of it). For whatever burns things.
+    pub fn wooden_near(&self, p: Vec3, r: f32, out: &mut Vec<(u32, usize, Vec3)>) {
+        out.clear();
+        if !p.is_finite() || !r.is_finite() || r < 0.0 { return; }
+        for s in &self.list {
+            if (s.pos - p).length() > s.ix().reach + r + 2.0 { continue; }
+            let root = s.root();
+            for (n, q) in s.parts.iter().enumerate() {
+                if q.built < 1.0 || !wooden(q.id, q.style) { continue; }
+                let w = root.transform_point3(middle(q));
+                if w.distance_squared(p) <= r * r { out.push((s.id, n, w)); }
+            }
+        }
+    }
+    /// Burns a part away: gone with nothing given back, and with it whatever only it held up. What it joined comes apart
+    /// into builds of their own. None for a part that is not there, or the last floor there is to stand on.
+    pub fn burn(&mut self, s: u32, part: usize) -> Option<(PartId, Vec3)> {
+        let k = self.slot(s)?;
+        let gone = *self.list[k].parts.get(part)?;
+        let floor = |p: &Part| p.built >= 1.0 && spec(p.id).walk == Walk::Stand;
+        if floor(&gone) && self.list.iter().map(|o| o.parts.iter().filter(|p| floor(p)).count()).sum::<usize>() <= 1 { return None; }
+        let at = self.list[k].root().transform_point3(middle(&gone));
+        // It, and then whatever stood or hung on nothing else, until all that is left is held.
+        let mut parts = self.list[k].parts.clone();
+        let mut held: Vec<bool> = { let ix = self.list[k].ix(); parts.iter().map(|p| fixed(&parts, ix, p)).collect() };
+        parts.remove(part); held.remove(part);
+        for _ in 0..64 {
+            let ix = Index::new(&parts, self.list[k].pos.y);
+            let Some(n) = (0..parts.len()).find(|&n| held[n] && !aim::foundation(parts[n].id) && !fixed(&parts, &ix, &parts[n])) else { break };
+            parts.remove(n); held.remove(n);
+        }
+        let was = self.list[k].was();
+        let ix = Index::new(&parts, self.list[k].pos.y);
+        let mut pieces = pieces_of(&parts, &ix);
+        if let Some(big) = (0..pieces.len()).max_by_key(|&k| (pieces[k].len(), std::cmp::Reverse(k))) { pieces.remove(big); }
+        self.split(k, s, &was, parts, &pieces);
+        let list = &self.list;
+        self.undone.retain(|u| list.iter().any(|o| o.id == u.of && o.find(u.cell, u.slot).is_some()));
+        self.sum();
+        Some((gone.id, at))
     }
     /// Raises the machine looked at a mark. Paying is the caller's.
     pub fn upgrade(&mut self, hit: &Hit) -> Option<(PartId, u8)> {

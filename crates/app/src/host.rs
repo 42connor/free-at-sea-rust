@@ -20,6 +20,8 @@ extern "C" {
     #[wasm_bindgen(js_namespace = fasHost)] pub fn mark(name: &str);
     #[wasm_bindgen(js_namespace = fasHost)] pub async fn step(words: &str, done: f32);
     #[wasm_bindgen(js_namespace = fasHost)] pub async fn pipes(most: f32);
+    /// Begins or ends a rehearsal of pipelines (host.js); false where there can be none.
+    #[wasm_bindgen(js_namespace = fasHost)] pub fn dry(on: bool) -> bool;
     /// The models in their packed parts, a null for each that must be made here. Never fails.
     #[wasm_bindgen(js_namespace = fasHost)] pub async fn parts() -> JsValue;
     #[wasm_bindgen(js_namespace = fasHost)] pub fn marks() -> String;

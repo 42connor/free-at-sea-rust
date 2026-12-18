@@ -114,6 +114,8 @@ fn things(t: f32) -> (DrawList, DrawList) {
     l.push(LAMP, Instance::at(at(1.0, 3.0, 0.0), 0.0, 1.0));
     for (k, f) in [GHOST, REFUSED, LIT, 0].into_iter().enumerate() { l.push(CUBE, Instance::at(at(5.0 + k as f32 * 2.0, 2.5, 0.8), 0.3, 1.2).flag(f).alpha(if f == 0 { 0.5 } else { 1.0 })); }
     l.push(HUT, Instance::at(at(12.0, -2.0, 0.0), 0.4, 0.8).flag(GHOST));
+    // Two that shine of themselves, the one faintly.
+    l.push(CUBE, Instance::at(at(-7.0, 7.0, 0.8), 0.3, 1.0).tinted(vec3(0.3, 1.0, 0.8)).glow(0.6)); l.push(FISH, Instance::at(at(-5.0, 7.0, 1.2), 0.4, 1.0).glow(0.15));
     // A mirrored copy: its faces must not turn inside out.
     l.push(HUT, Instance::new(Mat4::from_scale_rotation_translation(vec3(-0.6, 0.6, 0.6), Quat::IDENTITY, at(-12.0, -1.0, 0.0))));
     for k in 0..40 { l.push(CUBE, Instance::at(vec3(40.0 + k as f32 * 8.0, 0.5, 30.0 - k as f32 * 2.0), k as f32, 3.0)); }
@@ -171,14 +173,14 @@ fn main() {
             if only.as_deref() == Some("all") {   // Change the size and the settings under way, then change them back.
                 let q = [Quality::Low, Quality::Ultra, Quality::Medium][frames % 3]; frames += 1;
                 r.resize([(640, 360), (1, 1), (0, 0), (1921, 1081)][frames % 4]); r.set(Settings { quality: q, dynamic: false, ..Default::default() });
-                r.render(Frame { time: t, dt: 1.0 / 60.0, camera: Camera { eye: s.eye, yaw: 0.0, pitch: 0.0, roll: 0.2, fov: 1.0, near: 0.1 }, sky: sky(s.time), sea: Sea { deep: vec3(0.012, 0.062, 0.12), calm: 1.0, murk: 1.0, glow: 0.2 }, draws: &list, hand: &hand, set_roots: &roots, lights: &lights, wakes: &[], ripples: &[], particles: &[], dry: &[], uploads: vec![], scope: 0.0, hurt: 0.0, dark: 0.0 });
+                r.render(Frame { time: t, dt: 1.0 / 60.0, camera: Camera { eye: s.eye, yaw: 0.0, pitch: 0.0, roll: 0.2, fov: 1.0, near: 0.1 }, sky: sky(s.time), sea: Sea { deep: vec3(0.012, 0.062, 0.12), calm: 1.0, murk: 1.0, glow: 0.2 }, draws: &list, hand: &hand, set_roots: &roots, lights: &lights, wakes: &[], ripples: &[], particles: &[], dry: &[], holes: &[], uploads: vec![], scope: 0.0, hurt: 0.0, dark: 0.0 });
                 r.resize(size); r.set(Settings { quality, dynamic: false, ..Default::default() });
             }
             r.render(Frame {
                 time: t, dt: 1.0 / 60.0, camera: Camera { eye: s.eye, yaw: d.z.atan2(d.x), pitch: (d.y / d.length()).asin(), roll: 0.0, fov: s.fov, near: 0.1 }, sky: sky(s.time),
                 sea: Sea { deep: vec3(0.012, 0.062, 0.12) * if k > 0.5 { 0.12 } else { 1.0 }, calm: if s.time == Time::Storm { 2.5 } else { 1.0 }, murk: 1.0, glow: 0.2 },
                 draws: &list, hand: if s.hand { &hand } else { &none }, set_roots: &roots, lights: if k > 0.05 { &lights } else { &[] }, wakes: &[], ripples: &[],
-                particles: &[Particle { pos: vec3(1.0, 4.0, 4.0), size: 0.2, color: Vec4::new(1.0, 0.6, 0.2, 1.0), kind: Puff::Spark, vel: Vec3::ZERO }], dry: &[], uploads: std::mem::take(&mut uploads), scope: s.over.x, hurt: s.over.y, dark: s.over.z,
+                particles: &[Particle { pos: vec3(1.0, 4.0, 4.0), size: 0.2, color: Vec4::new(1.0, 0.6, 0.2, 1.0), kind: Puff::Spark, vel: Vec3::ZERO }], dry: &[], holes: &[], uploads: std::mem::take(&mut uploads), scope: s.over.x, hurt: s.over.y, dark: s.over.z,
             });
         }
         let p = r.pixels(); bmp(&format!("shots/gfx/{tag}{}.bmp", s.name), size.0, size.1, &p);
@@ -200,7 +202,7 @@ impl Still for Renderer {
         for i in 0..n + 30 {
             let t = i as f32 / 60.0; let roots = [(SetKey(2), raft(t))]; let w = Vec2::new(5.0, 2.0);
             let began = std::time::Instant::now();
-            self.render(Frame { time: t, dt: 1.0 / 60.0, camera: Camera { eye: vec3(0.0, 9.0, 0.0), yaw: t * 0.5, pitch: -0.05, roll: 0.0, fov: 1.1, near: 0.1 }, sky: Sky { wind: w, ..sky(Time::Day) }, sea: Sea { deep: vec3(0.012, 0.062, 0.12), calm: 1.0, murk: 1.0, glow: 0.0 }, draws: l, hand: h, set_roots: &roots, lights: &[], wakes: &[], ripples: &[], particles: &[], dry: &[], uploads: std::mem::take(u), scope: 0.0, hurt: 0.0, dark: 0.0 });
+            self.render(Frame { time: t, dt: 1.0 / 60.0, camera: Camera { eye: vec3(0.0, 9.0, 0.0), yaw: t * 0.5, pitch: -0.05, roll: 0.0, fov: 1.1, near: 0.1 }, sky: Sky { wind: w, ..sky(Time::Day) }, sea: Sea { deep: vec3(0.012, 0.062, 0.12), calm: 1.0, murk: 1.0, glow: 0.0 }, draws: l, hand: h, set_roots: &roots, lights: &[], wakes: &[], ripples: &[], particles: &[], dry: &[], holes: &[], uploads: std::mem::take(u), scope: 0.0, hurt: 0.0, dark: 0.0 });
             let ms = began.elapsed().as_secs_f32() * 1e3;
             std::thread::sleep(std::time::Duration::from_millis(6));
             if i >= 30 { cpu.push(ms); gpu.push(self.stats.gpu_ms); }

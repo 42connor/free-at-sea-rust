@@ -7,7 +7,7 @@ const PATCHES: f32 = 48.0;
 /// How near a patch may come to life, behind the eye, and how far off before it.
 const UNSEEN: (f32, f32) = (20.0, 38.0);
 /// How far off a group is let go.
-fn lost(k: &Kind) -> f32 { if k.keep == 0 && k.way != Way::Gaunt { PATCHES + 14.0 } else { k.ring.1 * 1.35 + 12.0 } }
+fn lost(k: &Kind) -> f32 { if matches!(k.way, Way::Land | Way::Wing) { 96.0 } else if k.keep == 0 && k.way != Way::Gaunt { PATCHES + 14.0 } else { k.ring.1 * 1.35 + 12.0 } }
 fn fish_in(c: &Ctx, least: f32, most: f32) -> f32 { let f = c.scene.climate.fish; if f.is_finite() { f.clamp(least, most) } else { 1.0 } }
 impl Life {
     pub(super) fn drop_far(&mut self, c: &Ctx, fresh: bool) {
@@ -17,7 +17,7 @@ impl Life {
             if !g.on || self.held.and_then(|h| self.minds.get(h)).is_some_and(|m| m.group as usize == gi) { continue; }
             let k = kind(g.sp);
             let d = g.at.distance(c.p.pos);
-            let wrong = k.fam & c.fam == 0 || (k.hours > 0 && c.scene.night < 0.2) || (k.hours < 0 && c.scene.night > 0.8);
+            let wrong = !g.kept && (k.fam & c.fam == 0 || (k.hours > 0 && c.scene.night < 0.2) || (k.hours < 0 && c.scene.night > 0.8));
             if wrong && k.keep > 0 { self.groups[gi].leave = true; }
             let near = k.ring.0.min(30.0); let wide = k.reach + 3.0;
             let gone = d > lost(k) || (self.groups[gi].leave && d > near && c.hidden(g.at, (near + wide, k.ring.1.min(120.0) + wide)));
@@ -29,7 +29,7 @@ impl Life {
         }
     }
     pub(super) fn group(&mut self, sp: Species, at: Vec3, yaw: f32) -> usize {
-        let g = Group { on: true, sp, n: 0, at, yaw, speed: kind(sp).slow, goal: at, act: 0, since: self.time, next: self.time, seed: self.rng.f(), leave: false, patch: 0, shelter: false, count: 0, until: at.y, good: at };
+        let g = Group { on: true, sp, n: 0, at, yaw, speed: kind(sp).slow, goal: at, act: 0, since: self.time, next: self.time, seed: self.rng.f(), leave: false, patch: 0, shelter: false, count: 0, until: at.y, good: at, kept: false };
         if let Some(i) = self.groups.iter().position(|g| !g.on) { self.groups[i] = g; i } else { self.groups.push(g); self.groups.len() - 1 }
     }
     /// One more of a group. False when there is no room.
@@ -38,8 +38,8 @@ impl Life {
         let (sp, member) = (self.groups[gi].sp, self.groups[gi].n);
         let seed = self.rng.f();
         self.ids = self.ids.wrapping_add(1);
-        self.animals.push(Animal { id: self.ids, species: sp, pos, yaw, pitch: 0.0, roll: 0.0, scale: 0.05, phase: seed * TAU, stroke: 0.3 });
-        self.minds.push(Mind { vel: ahead(yaw) * kind(sp).slow, want: Vec3::ZERO, home: pos, bed, seed, since: 0.0, fear: 0.0, grown: 0.0, group: gi as u16, member, act: 0 });
+        self.animals.push(Animal { id: self.ids, species: sp, pos, yaw, pitch: 0.0, roll: 0.0, scale: 0.05, phase: seed * TAU, stroke: 0.3, pose: 0, hurt: 0.0 });
+        self.minds.push(Mind { vel: ahead(yaw) * kind(sp).slow, want: Vec3::ZERO, home: pos, bed, seed, since: 0.0, fear: 0.0, grown: 0.0, group: gi as u16, member, act: 0, hp: fight::health(sp), wait: 0.0 });
         self.groups[gi].n += 1;
         self.many[sp.n()] += 1;
         true
@@ -50,7 +50,8 @@ impl Life {
         self.spawn_in = 0.2;
         if c.fam & DEAD != 0 { return; }
         for _ in 0..if fresh { 14 } else { 1 } { self.patch(c, fresh); }
-        for _ in 0..if fresh { 60 } else { 2 } { let k = &KINDS[self.rng.below(KINDS.len())]; if k.keep > 0 { self.come(k, c, fresh); } }
+        for _ in 0..if fresh { 10 } else { 1 } { self.landfall(c, fresh); }
+        for _ in 0..if fresh { 110 } else { 3 } { let k = &KINDS[self.rng.below(KINDS.len())]; if k.keep > 0 { self.come(k, c, fresh); } }
         if self.called && let Some(k) = [kind(Species::Dolphin), kind(Species::Orca)].into_iter().find(|k| k.fam & c.fam != 0) { self.come(k, c, false); }
         self.fliers(c);
     }
@@ -92,7 +93,7 @@ impl Life {
             for _ in 0..n {
                 let off = self.ball() * wide;
                 let mut p = q + if k.way == Way::Pod { off * vec3(2.0, 0.1, 2.0) } else { off * vec3(1.0, 0.6, 1.0) };
-                let mut b = if n == 1 { bed } else { c.ground(p.x, p.z) };
+                let mut b = c.ground(p.x, p.z);
                 if !bird {
                     if b > -k.water * 0.7 { (p, b) = (q, bed); }
                     p.y = p.y.min(c.trough - k.size * 0.12 - 0.15).max(b + k.size * 0.3 + 0.4);
@@ -109,11 +110,11 @@ impl Life {
         d.normalize_or_zero() * self.rng.f().cbrt()
     }
     /// The last one added.
-    fn newest(&mut self, set: impl FnOnce(&mut Mind)) { if let Some(m) = self.minds.last_mut() { set(m); } }
+    pub(super) fn newest(&mut self, set: impl FnOnce(&mut Mind)) { if let Some(m) = self.minds.last_mut() { set(m); } }
     fn spoilt(&mut self, key: u64) { self.bad[self.bad_at] = key; self.bad_at = (self.bad_at + 1) % self.bad.len(); }
     /// What gathers under the nearest shelters, and then the nearest patch of bottom not yet lived in.
     fn patch(&mut self, c: &Ctx, fresh: bool) {
-        let settled: usize = KINDS.iter().filter(|k| k.keep == 0 && !matches!(k.way, Way::Gaunt | Way::Flier)).map(|k| self.many[k.sp.n()] as usize).sum();
+        let settled: usize = KINDS.iter().filter(|k| k.keep == 0 && !matches!(k.way, Way::Gaunt | Way::Flier | Way::Land | Way::Wing)).map(|k| self.many[k.sp.n()] as usize).sum();
         if settled + 50 > REEF_MOST || self.animals.len() + 60 > MOST { return; }
         let cold = cold_bottom(c.scene.sea);
         if self.groups.iter().filter(|g| g.on && g.shelter).count() < 8 {

@@ -57,8 +57,9 @@ struct Post { lens: Vec4, over: Vec4, out: Vec4, look: Vec4 }
 pub struct Renderer {
     size: (u32, u32), pub stats: Stats,
     gpu: Gpu, info: String, lost: Arc<AtomicBool>, screen: Screen, out: wgpu::TextureFormat, settings: Settings, tier: Tier,
-    /// These three are made by `warm`, one at a call.
-    pipes: Option<Pipes>, atmos: Option<atmos::Atmos>, noisy: bool,
+    /// These three are made by `warm`, a part at a call; of the pipelines only what a first picture needs, the others
+    /// by `render`, a frame at a time, unless `held` says they are being compiled elsewhere just now.
+    pipes: Option<Pipes>, atmos: Option<atmos::Atmos>, noisy: bool, held: Arc<AtomicBool>, waited: u32,
     targets: Targets, shade: Shade,
     scene: Scene, draws: Draws, shadows: shadows::Shadows, pending: VecDeque<Upload>,
     globals: Box<Globals>, globals_buf: wgpu::Buffer, post_buf: wgpu::Buffer, black: wgpu::TextureView, noise: wgpu::TextureView, noise_tex: wgpu::Texture, samplers: [wgpu::Sampler; 3],
@@ -169,22 +170,53 @@ impl Renderer {
             slots: (0..4).map(|_| (gpu.buffer("clock read", 16, U::MAP_READ), Arc::new(AtomicU8::new(0)))).collect(), period: gpu.queue.get_timestamp_period(),
         });
         Ok(Self {
-            size, stats: Stats { scale: settings.scale, ..Default::default() }, info: format!("{} ({:?}{})", about.name, about.backend, if about.driver_info.is_empty() { String::new() } else { format!(", {}", about.driver_info) }), lost, screen, out, settings, tier, pipes: None, atmos: None, noisy: false, targets, shade,
+            size, stats: Stats { scale: settings.scale, ..Default::default() }, info: format!("{} ({:?}{})", about.name, about.backend, if about.driver_info.is_empty() { String::new() } else { format!(", {}", about.driver_info) }), lost, screen, out, settings, tier, pipes: None, atmos: None, noisy: false, held: Arc::new(AtomicBool::new(false)), waited: 0, targets, shade,
             scene: Scene::new(infos), draws: Draws::default(), shadows: Default::default(), pending: VecDeque::new(), globals: Box::new(Globals::zeroed()), globals_buf, post_buf, black, noise, noise_tex, samplers,
             model_verts, model_indices, stream, roots: vec![], root_group: root_group(&gpu, &root_buf, &folds), root_buf, folds, fold_bytes, cast_buf, cast_group, clock, pace: pace::Pace::default(), count: 0, gpu,
         })
     }
-    /// Makes the next of the slow things (patterns, pipelines, sky and sea) and says how much is ready, 0 to 1. Call it
-    /// once a frame until it says 1 to keep a loading screen alive; `render` makes at once whatever is still missing.
+    /// Makes the next of the slow things (patterns, shaders, the few pipelines a first picture needs, sky and sea) and says
+    /// how much is ready, 0 to 1. Call it once a frame until it says 1 to keep a loading screen alive; `render` makes at once
+    /// whatever of this is still missing. The other pipelines `render` makes one by one once pictures are being drawn, and
+    /// until each is there draws with one that does the same work (or, glass and ghosts, leaves those out for some frames).
     pub fn warm(&mut self) -> f32 {
-        if !self.noisy { fill_noise(&self.gpu, &self.noise_tex); self.noisy = true; return 0.2; }
-        if self.pipes.is_none() { self.pipes = Some(Pipes::new(&self.gpu.device, &self.gpu.layouts, &self.tier, self.gpu.hdr, self.out)); return 0.5; }
+        if !self.noisy { fill_noise(&self.gpu, &self.noise_tex); self.noisy = true; return 0.1; }
+        let shadows = self.tier.shadow > 0;
+        let Some(p) = &mut self.pipes else { self.pipes = Some(Pipes::new(&self.gpu.device, &self.gpu.layouts, &self.tier, self.gpu.hdr, self.out)); return 0.2; };
+        let left = p.missing(false, shadows);
+        if let Some(&first) = left.first() {
+            // The passes over the whole picture are small: all at one call. The big ones each at its own.
+            for &w in left.iter().take_while(|w| matches!((first, w), (targets::Which::Post(_), targets::Which::Post(_))) || **w == first) { p.make(&self.gpu.device, w); }
+            return 0.3 + 0.1 * (3 - left.len().min(3)) as f32;
+        }
         if self.atmos.is_none() {
             let c = self.gpu.ctx(self.tier.samples); let mut a = atmos::Atmos::new(&c);
             a.resize(&c, &self.targets.scene, &self.targets.scene_depth, self.targets.size);
             self.atmos = Some(a);
         }
         1.0
+    }
+    /// Makes every pipeline not yet made and lets it go again at once (`all`: not only what a first picture needs). For a
+    /// page that, while this runs, has such makings compiled in the background instead (web/host.js, `dry`): made in
+    /// earnest afterwards, they are found ready and hold nothing up. Does no harm where there is no such page.
+    pub fn rehearse(&mut self, all: bool) {
+        if self.pipes.is_none() { self.pipes = Some(Pipes::new(&self.gpu.device, &self.gpu.layouts, &self.tier, self.gpu.hdr, self.out)); }
+        if let Some(p) = &mut self.pipes { for w in p.missing(all, self.tier.shadow > 0) { drop(p.build(&self.gpu.device, w)); } }
+        if self.atmos.is_none() { drop(atmos::Atmos::new(&self.gpu.ctx(self.tier.samples))); }
+    }
+    /// Keeps `render` from making the pipelines it still lacks until the flag given back is set to false (or half a minute
+    /// has gone by): for while they are being compiled in the background after `rehearse(true)`.
+    pub fn hold(&mut self) -> Arc<AtomicBool> { self.held = Arc::new(AtomicBool::new(true)); self.waited = 0; self.held.clone() }
+    /// One more of the pipelines a first picture did without; all of them where there is no screen to keep moving.
+    fn brew(&mut self) {
+        let Some(p) = &mut self.pipes else { return };
+        let left = p.missing(true, self.tier.shadow > 0);
+        if left.is_empty() { return; }
+        if matches!(self.screen, Screen::Texture(_)) { for w in left { p.make(&self.gpu.device, w); } return; }
+        self.waited += 1;
+        if self.held.load(Ordering::Relaxed) && self.waited < 1800 { return; }
+        // Each may hold the page for a moment where nothing compiled it beforehand: not all in one frame, nor in one breath.
+        if self.waited % 4 == 0 { p.make(&self.gpu.device, left[0]); }
     }
     fn page(g: &Gpu, size: (u32, u32)) -> wgpu::Texture {
         g.device.create_texture(&wgpu::TextureDescriptor { label: Some("page"), size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None })
@@ -278,15 +310,15 @@ impl Renderer {
         let maps = if self.tier.shadow > 0 { self.shadows.aim(&eye, frame.sky.sun_dir, self.shade.texels, self.count) } else { [None; 3] };
         for i in 0..3 { if self.tier.shadow > 0 { self.globals.shadow[i] = self.shadows.uv(i); } }
         self.globals.shadow_far = if self.tier.shadow > 0 { Vec3::from(shadows::REACH).extend(1.0 / self.shade.texels as f32) } else { Vec4::ZERO };
-        let side = |v: Vec3, t: f32| (eye.fwd * t + v).normalize_or(eye.fwd);
-        let (a, b, c, d) = (side(eye.right, eye.tan.x), side(-eye.right, eye.tan.x), side(eye.up, eye.tan.y), side(-eye.up, eye.tan.y));
+        // For what throws shade: a quarter of a radian wider each way, for the head may turn before a far map is drawn again.
+        let wider = |t: f32| { let a = t.atan() + 0.25; if a < 1.45 { a.tan() } else { 1e3 } };
         // Looking down through the water, its blue (the last to go) comes back from a bed so deep as one part in eighty; the
         // numbers are atmos_air.wgsl's. Not for an eye that a wave may cover.
         let murk = self.globals.deep.w.max(0.05);
         let deep = 4.4 / (0.021 * (0.75 + 0.25 * murk) + 0.030 * murk + 0.027 * (0.7 + 0.3 * murk));
         let above = eye.pos.y > 0.6 + self.globals.trains.iter().map(|t| t.z.abs()).sum::<f32>();
         let (hidden, dim) = if above { (-deep, -deep * 0.3) } else { (f32::MIN, f32::MIN) };
-        let view = View { eye: eye.pos, fwd: eye.fwd, planes: [Vec4::new(a.x, b.x, c.x, d.x), Vec4::new(a.y, b.y, c.y, d.y), Vec4::new(a.z, b.z, c.z, d.z)], lod, speck: eye.tan.y / size.1 as f32 * 0.7, shadows: maps, sun_y: shadows::toward(frame.sky.sun_dir).y, hidden, dim };
+        let view = View { eye: eye.pos, fwd: eye.fwd, planes: cull::planes(eye.fwd, eye.right, eye.up, eye.tan.x, eye.tan.y), cast: cull::planes(eye.fwd, eye.right, eye.up, wider(eye.tan.x), wider(eye.tan.y)), lod, speck: eye.tan.y / size.1 as f32 * 0.7, shadows: maps, sun_y: shadows::toward(frame.sky.sun_dir).y, hidden, dim, floor: self.scene.chunks.values().fold(f32::MAX, |a, c| a.min(c.centre.y - c.ext.y)).min(eye.pos.y - 2.0), fold: self.pipes.as_ref().is_some_and(|p| p.folds(self.tier.shadow > 0)) };
         self.roots.clear();
         self.roots.push(Root::new(Mat4::IDENTITY));
         // The hand: its own space is the eye's (ahead, up, right), its near plane a hand's breadth, its angle always the same.
@@ -295,6 +327,7 @@ impl Renderer {
         self.roots.push(hand);
         self.scene.place(frame.set_roots, self.count, &mut self.roots);
         self.draws.gather(&self.scene, &view, frame.draws, frame.hand);
+        self.brew();
 
         // To the GPU.
         let q = &self.gpu.queue; let usage = wgpu::BufferUsages::UNIFORM;
@@ -345,6 +378,8 @@ impl Renderer {
     fn encode(&mut self, maps: &[Option<cull::Box3>; 3], page: &wgpu::TextureView) {
         use wgpu::{LoadOp, StoreOp};
         let (Some(p), Some(atmos), t) = (&self.pipes, &self.atmos, &self.targets) else { return };
+        let Some(post) = p.post() else { return };
+        use targets::{BLOOM_DOWN, BLOOM_FIRST, BLOOM_UP, DEPTH_ONE, OCCLUDE, OCCLUDE_PUT, PRESENT};
         let mut e = self.gpu.device.create_command_encoder(&Default::default());
         // The clock starts with the first pass and stops with the last.
         let clock = self.clock.as_ref().and_then(|c| Some((c, c.slots.iter().find(|s| s.1.load(Ordering::Acquire) == 0)?)));
@@ -358,15 +393,15 @@ impl Renderer {
             if maps[i].is_none() { continue; }
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("shadow"), depth_stencil_attachment: depth(&self.shade.layers[i], LoadOp::Clear(1.0), StoreOp::Store), timestamp_writes: start.take(), ..Default::default() });
             r.set_bind_group(0, &self.cast_group, &[i as u32 * CAST_STEP as u32]);
-            self.run(&mut r, &self.draws.shadow[i], |d| &p.shadow[d.pipe.min(5) as usize], &mut tally); parts[i] = tally.part();
+            self.run(&mut r, &self.draws.shadow[i], |d| p.shadow(d.pipe), &mut tally); parts[i] = tally.part();
         }
         {   // Everything solid, then the sky behind it.
             let (view, into) = match &t.many { Some(m) => (m, Some(&t.scene)), None => (&t.hdr, None) };
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("solid"), color_attachments: &[color(view, into, nothing, StoreOp::Store)], depth_stencil_attachment: depth(&t.depth, LoadOp::Clear(0.0), StoreOp::Store), timestamp_writes: start.take(), ..Default::default() });
             r.set_bind_group(0, &self.shade.group, &[]);
             let (models, ground) = self.draws.solid.split_at(self.draws.solid.partition_point(|d| d.verts == 0));
-            self.run(&mut r, models, |d| &p.solid[d.pipe.min(5) as usize], &mut tally); parts[3] = tally.part();
-            self.run(&mut r, ground, |d| &p.solid[d.pipe.min(5) as usize], &mut tally); ground_part = tally.part();
+            self.run(&mut r, models, |d| p.solid(d.pipe), &mut tally); parts[3] = tally.part();
+            self.run(&mut r, ground, |d| p.solid(d.pipe), &mut tally); ground_part = tally.part();
             r.set_bind_group(0, &self.shade.group, &[]);
             atmos.sky(&mut r);
         }
@@ -376,41 +411,41 @@ impl Renderer {
             let named = self.gpu.layouts.as_color.is_some();
             let colors = [color(&t.scene_depth, None, LoadOp::Clear(wgpu::Color::BLACK), StoreOp::Store)];
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("depth copy"), color_attachments: if named { &colors } else { &[] }, depth_stencil_attachment: if named { None } else { depth(&t.scene_depth, LoadOp::Clear(0.0), StoreOp::Store) }, ..Default::default() });
-            if named || t.many.is_some() { r.set_pipeline(&p.depth_one); r.set_bind_group(0, &t.depth_from, &[]); r.draw(0..3, 0..1); } else { full(&mut r, &p.depth_one, &t.depth_from); }
+            if named || t.many.is_some() { r.set_pipeline(post[DEPTH_ONE]); r.set_bind_group(0, &t.depth_from, &[]); r.draw(0..3, 0..1); } else { full(&mut r, post[DEPTH_ONE], &t.depth_from); }
         }
         if let Some((view, from, _)) = &t.ao {
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("occlusion"), color_attachments: &[color(view, None, LoadOp::Clear(wgpu::Color::WHITE), StoreOp::Store)], ..Default::default() });
-            full(&mut r, &p.occlude, from);
+            full(&mut r, post[OCCLUDE], from);
         }
         {   // What is seen through, over the copy of the rest.
             let (view, into, keep) = match &t.many { Some(m) => (m, Some(&t.hdr), StoreOp::Discard), None => (&t.hdr, None, StoreOp::Store) };
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("see-through"), color_attachments: &[color(view, into, LoadOp::Load, keep)], depth_stencil_attachment: depth(&t.depth, LoadOp::Load, StoreOp::Discard), ..Default::default() });
-            if let Some((_, _, put)) = &t.ao { full(&mut r, &p.occlude_put, put); }
+            if let Some((_, _, put)) = &t.ao { full(&mut r, post[OCCLUDE_PUT], put); }
             r.set_bind_group(0, &self.shade.group, &[]);
             atmos.see_through(&mut r);
             r.set_bind_group(0, &self.shade.group, &[]);
-            self.run(&mut r, &self.draws.glass, |_| &p.glass, &mut tally); parts[4] = tally.part();
-            self.run(&mut r, &self.draws.ghost, |_| &p.ghost, &mut tally); parts[5] = tally.part();
+            self.run(&mut r, &self.draws.glass, |_| p.glass(), &mut tally); parts[4] = tally.part();
+            self.run(&mut r, &self.draws.ghost, |_| p.ghost(), &mut tally); parts[5] = tally.part();
             if !self.draws.hand.is_empty() || !self.draws.hand_glass.is_empty() {
                 // The nearest tenth of the depth is the hand's alone.
                 r.set_viewport(0.0, 0.0, t.size.0 as f32, t.size.1 as f32, 0.9, 1.0);
-                self.run(&mut r, &self.draws.hand, |d| &p.solid[d.pipe.min(5) as usize], &mut tally);
-                self.run(&mut r, &self.draws.hand_glass, |_| &p.glass, &mut tally); parts[6] = tally.part();
+                self.run(&mut r, &self.draws.hand, |d| p.solid(d.pipe), &mut tally);
+                self.run(&mut r, &self.draws.hand_glass, |_| p.glass(), &mut tally); parts[6] = tally.part();
             }
         }
         for (i, l) in t.bloom.iter().enumerate() {
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("bloom down"), color_attachments: &[color(&l.view, None, nothing, StoreOp::Store)], ..Default::default() });
-            full(&mut r, if i == 0 { &p.bloom_first } else { &p.bloom_down }, &l.down);
+            full(&mut r, post[if i == 0 { BLOOM_FIRST } else { BLOOM_DOWN }], &l.down);
         }
         for l in t.bloom.iter().rev() {
             let Some(up) = &l.up else { continue };
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("bloom up"), color_attachments: &[color(&l.view, None, LoadOp::Load, StoreOp::Store)], ..Default::default() });
-            full(&mut r, &p.bloom_up, up);
+            full(&mut r, post[BLOOM_UP], up);
         }
         {
             let stop = clock.map(|(c, _)| wgpu::RenderPassTimestampWrites { query_set: &c.set, beginning_of_pass_write_index: None, end_of_pass_write_index: Some(1) });
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("present"), color_attachments: &[color(page, None, nothing, StoreOp::Store)], timestamp_writes: stop, ..Default::default() });
-            full(&mut r, &p.present, &t.present);
+            full(&mut r, post[PRESENT], &t.present);
         }
         if let Some((c, slot)) = clock { e.resolve_query_set(&c.set, 0..2, &c.resolve, 0); e.copy_buffer_to_buffer(&c.resolve, 0, &slot.0, 0, 16); }
         self.gpu.queue.submit([e.finish()]);
@@ -424,11 +459,12 @@ impl Renderer {
     }
 
     /// Sends a list of draws, changing only what differs from the one before.
-    fn run<'a>(&self, r: &mut wgpu::RenderPass, list: &[Draw], pipe: impl Fn(&Draw) -> &'a wgpu::RenderPipeline, tally: &mut Tally) {
+    /// A draw whose pipeline is not made yet is left out.
+    fn run<'a>(&self, r: &mut wgpu::RenderPass, list: &[Draw], pipe: impl Fn(&Draw) -> Option<&'a wgpu::RenderPipeline>, tally: &mut Tally) {
         let step = size_of::<Instance>() as u64;
         let mut last: Option<Draw> = None;
         for d in list {
-            if last.is_none_or(|l| l.pipe != d.pipe) { r.set_pipeline(pipe(d)); }
+            if last.is_none_or(|l| l.pipe != d.pipe) { let Some(p) = pipe(d) else { continue }; r.set_pipeline(p); }
             if last.is_none_or(|l| l.verts != d.verts) { r.set_vertex_buffer(0, if d.verts == 0 { self.model_verts.slice(..) } else { self.scene.verts.pages[d.verts as usize - 1].0.slice(..) }); }
             if last.is_none_or(|l| l.indices != d.indices) { r.set_index_buffer(if d.indices == 0 { self.model_indices.slice(..) } else { self.scene.indices.pages[d.indices as usize - 1].0.slice(..) }, wgpu::IndexFormat::Uint32); }
             if last.is_none_or(|l| l.root != d.root) { r.set_bind_group(1, &self.root_group, &[d.root as u32 * size_of::<Root>() as u32]); }

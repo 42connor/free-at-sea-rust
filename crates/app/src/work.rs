@@ -1,8 +1,8 @@
 //! What a worker can be asked for (web/worker.js): the ground's meshes, the chart's heights, the catalogue's pictures.
 use fas_core::{game::Game, input::NewWorld, land::{Dig, Land}};
 use wasm_bindgen::prelude::*;
-pub fn flat(digs: &[Dig]) -> Vec<f32> { digs.iter().flat_map(|d| [d.at[0], d.at[1], d.at[2], d.r]).collect() }
-fn digs_of(flat: &[f32]) -> impl Iterator<Item = Dig> + '_ { flat.chunks_exact(4).map(|d| Dig { at: [d[0], d[1], d[2]], r: d[3] }) }
+pub fn flat(digs: &[Dig]) -> Vec<f32> { digs.iter().flat_map(|d| d.flat()).collect() }
+fn digs_of(flat: &[f32]) -> impl Iterator<Item = Dig> + '_ { flat.chunks_exact(Dig::FLAT).filter_map(Dig::of_flat) }
 /// A worker says what stopped it in its own console, and its error is caught by the page.
 #[wasm_bindgen]
 pub fn quiet() { console_error_panic_hook::set_once(); }

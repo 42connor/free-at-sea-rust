@@ -8,13 +8,19 @@ use glam::{Mat4, Quat, Vec3, vec2, vec3};
 use std::sync::Arc;
 
 mod built;
+mod craft;
 mod eye;
 mod grow;
 mod hand;
+mod pose;
 mod spray;
 mod stream;
 mod things;
 mod told;
+mod arms;
+mod magic;
+mod boss;
+mod beasts;
 #[cfg(test)]
 mod tests;
 
@@ -57,7 +63,7 @@ pub struct View {
     lamps: Vec<(Vec3, f32)>,
     lamps_in: f32,
     wakes: Vec<Wake>,
-    dry: Vec<(Vec3, Vec3)>,
+    dry: Vec<(Vec3, Vec3)>, holes: Vec<[f32; 4]>,
     from: Option<Camera>,
     /// Which world this is of: another one, and all is let go.
     of: Option<Arc<seas::Atlas>>,
@@ -80,7 +86,7 @@ impl View {
         Self {
             ids: things::Ids::new(&lib), lib, options: Options::default(), draws: DrawList::default(), hand: DrawList::default(), uploads: vec![],
             ground: Default::default(), growth: Default::default(), built: Default::default(), eye: Default::default(), fist: Default::default(), spray: Default::default(),
-            roots: vec![], lights: Vec::with_capacity(64), lamps: vec![], lamps_in: 0.0, wakes: Vec::with_capacity(WAKES * 2), dry: vec![], from: None, of: None, look,
+            roots: vec![], lights: Vec::with_capacity(64), lamps: vec![], lamps_in: 0.0, wakes: Vec::with_capacity(WAKES * 2), dry: vec![], holes: vec![], from: None, of: None, look,
             sea: None, north: 0.0, aurora: 0.0, stroke: (9.0, 0.0), asleep: 0.0, fade: (0.0, 0.0), breath: 2.0, stepped: 0.0,
         }
     }
@@ -112,8 +118,12 @@ impl View {
         self.stroke.0 = (self.stroke.0 + dt).min(9.0);
         self.fade.0 = (self.fade.0 - dt).max(0.0);
         self.told(g, events);
+        craft::spray(g, &mut self.spray, dt);
         self.breathe(g, dt);
+        self.arms(g, dt);
+        self.magic(g, dt);
         self.spray.step(dt, g.water(), g.weather.wind());
+        self.spray.place(g, dt);
         self.asleep += (if g.body.mode == Mode::Asleep { 1.0 } else { 0.0 } - self.asleep) * ease(dt, 0.6);
         if self.sea != Some(g.sea) { self.sea = Some(g.sea); self.north = if seas::spec(g.sea).family == seas::Family::North { 1.0 } else { 0.0 }; }
         self.aurora += (self.north * smoothstep(0.75, 1.0, g.clock.night()) * (1.0 - smoothstep(0.3, 0.8, g.weather.overcast)) - self.aurora) * ease(dt, 5.0);
@@ -158,11 +168,17 @@ impl View {
         let show_me = self.from.is_some() || self.eye.back > 0.55;
         let mut put = things::Put { lib: &self.lib, to: &mut self.draws, eye, reach: reach * zoom };
         things::all(g, &self.ids, &self.look, show_me, &mut put);
+        arms::draw(g, &mut put);
+        magic::draw(g, &mut put);
+        boss::draw(g, &mut put);
         built::loose(g, &mut put);
         if self.from.is_none() { self.fist.draw(g, &self.eye, &self.options, &self.lib, &self.look, &mut self.hand); }
         self.dry.clear();
         self.dry.extend(g.works.dry_boxes());
+        // Holes dug dry below the sea's level: the sea is not drawn in them.
+        g.land.dry_holes(eye, &mut self.holes);
         let indoors = self.dry.iter().any(|b| eye.cmpge(b.0).all() && eye.cmple(b.1).all());
+        let indoors = indoors || self.holes.iter().any(|h| Vec3::new(h[0], h[1], h[2]).distance(eye) < h[3]);
         let under = eye.y < water.height(eye.x, eye.z) && !indoors;
         self.spray.gather(eye, under, time, g.climate.glow);
         self.light(g, &camera);
@@ -174,7 +190,7 @@ impl View {
             time, dt, camera,
             sky: Sky { zenith: l.zenith, horizon: l.horizon, sun: l.sun, sun_dir: l.sun_dir, night: l.night, overcast: g.weather.overcast, rain: g.weather.rain, snow: smoothstep(0.35, 0.65, g.climate.cold), mist: g.climate.mist, flash: self.flash(g), wind: g.weather.wind(), aurora: self.aurora },
             sea: Sea { deep: l.deep, calm: water.calm, murk: g.climate.murk, glow: g.climate.glow },
-            draws: &self.draws, hand: &self.hand, set_roots: &self.roots, lights: &self.lights, wakes: &self.wakes, ripples: &self.spray.ripples, particles: &self.spray.out, dry: &self.dry,
+            draws: &self.draws, hand: &self.hand, set_roots: &self.roots, lights: &self.lights, wakes: &self.wakes, ripples: &self.spray.ripples, particles: &self.spray.out, dry: &self.dry, holes: &self.holes,
             uploads: std::mem::take(&mut self.uploads),
             scope: smoothstep(eye::AT_EYE - 0.04, eye::AT_EYE + 0.1, g.scope), hurt: g.body.hurt.clamp(0.0, 1.0), dark: (self.asleep * 0.93).max(fade).clamp(0.0, 1.0),
         }
@@ -193,10 +209,14 @@ impl View {
         let night = g.clock.night();
         let flick = |a: f32| 0.86 + 0.09 * (t * 11.0 + a).sin() + 0.05 * (t * 23.7 + a * 2.0).sin();
         self.lights.extend(self.lamps.iter().map(|l| Light { pos: l.0, reach: l.1, color: WARM * 2.2 * night }));
+        arms::lights(g, t, &mut self.lights);
+        magic::lights(g, t, &mut self.lights);
+        craft::lights(g, &mut self.lights);
         self.lights.extend(g.fires.iter().map(|f| {
             let k = (f.1 / 15.0).clamp(0.5, 1.0);
             Light { pos: f.0 + Vec3::Y * 0.6, reach: 14.0 * k, color: vec3(1.0, 0.45, 0.14) * 3.2 * k * flick(f.0.x) }
         }));
+        self.lights.extend(g.make.glows(&g.works, night).into_iter().map(|f| Light { pos: f.0, reach: f.1, color: vec3(1.0, 0.45, 0.14) * 2.8 * flick(f.0.x) }));
         if let Some(reach) = g.held_light() {
             let pos = if self.eye.back > 0.5 || self.from.is_some() { g.body.pos + Vec3::Y * 1.3 + ahead(g.body.yaw) * 0.5 } else { self.fist.flame.map_or(c.eye + c.forward() * 0.5, |p| c.eye + world(c) * p) };
             self.lights.push(Light { pos, reach, color: if g.body.tool == Tool::Torch { vec3(1.0, 0.5, 0.17) * 2.6 * flick(0.0) } else { WARM * 2.4 } });
@@ -206,6 +226,7 @@ impl View {
             let s = vessel::spec(b.id);
             if (lamp || s.dives && b.pos.y < -1.5) && !b.moored { self.lights.push(Light { pos: b.pos + b.rotation() * vec3(s.length * 0.5 + 2.0, s.deck + 1.0, 0.0), reach: 26.0, color: vec3(1.0, 0.93, 0.8) * 2.6 }); }
         }
+        self.lights.extend(boss::lights(g).map(|(pos, reach, color)| Light { pos, reach, color: color * 1.8 }));
         for m in &g.myths.limbs {
             match (m.id, m.part) {
                 (MythId::StElmo, 0) => self.lights.push(Light { pos: m.pos, reach: 9.0, color: vec3(0.45, 0.55, 1.0) * 2.0 * flick(m.phase) }),

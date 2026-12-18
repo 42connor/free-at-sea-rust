@@ -32,6 +32,10 @@ fn tune(id: VesselId, on: f32, speed: f32) -> Tune {
         // Eight of them, slowly beating against one another.
         VesselId::Lun => Tune { pitch: 45.0 * up, under: 45.0 * 1.5 * up, cutoff: 260.0 + 400.0 * on, body: 0.022 * idle, roar: 0.2 * idle, roar_hz: 450.0 + 800.0 * on, roar_q: 0.35, hiss: 0.016 * on, hiss_hz: 3800.0, whine: 0.006 * idle, whine_hz: 2100.0 + 1300.0 * on, beat: 0.6, depth: 0.08, wash: 0.06, ..QUIET },
         VesselId::Blimp | VesselId::V6 => { let k = if id == VesselId::V6 { 0.85 } else { 1.0 }; Tune { pitch: 40.0 * up * k, under: 60.0 * up * 1.004 * k, cutoff: 240.0 + 260.0 * on, body: 0.04 * idle, roar: 0.012 * on + 0.02 * speed, roar_hz: 220.0, beat: 1.1 + 1.8 * on, depth: 0.3, wash: 0.0, ..QUIET } }
+        // On wheels: a four-stroke, small or large, and no water about it.
+        VesselId::Rover | VesselId::Quad | VesselId::Truck => { let k = match id { VesselId::Quad => 1.5, VesselId::Truck => 0.62, _ => 1.0 }; Tune { body: 0.045 * idle, roar: 0.016 * on, roar_hz: 280.0 + 260.0 * on, knock: 0.08 * idle, knock_hz: (11.0 + 26.0 * on) * k, wash: 0.0, ..old(64.0 * k, 400.0 + 1200.0 * on, 0.045) } }
+        // The burner roars while it burns, and there is no other sound up there.
+        VesselId::Balloon => Tune { roar: 0.22 * on, roar_hz: 520.0, roar_q: 0.4, hiss: 0.05 * on, hiss_hz: 2600.0, wash: 0.0, ..QUIET },
     }
 }
 

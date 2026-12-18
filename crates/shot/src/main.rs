@@ -210,6 +210,8 @@ fn main() -> Res<()> {
                     },
                     "legend" => { let id = v.as_str().and_then(MythId::from_id).ok_or("no such legend")?; let p = (if free { at.unwrap_or(g.body.pos) } else { g.body.pos }) + ahead(yaw) * 35.0; g.myths.force(id, p.with_y(0.0)); }
                     "tool" => tool(&mut g, v.as_str().unwrap_or(""))?,
+                    // (BOSSES) "boss": id wakes one 30 m ahead, as /spawnboss does.
+                    "boss" => { let p = (if free { at.unwrap_or(g.body.pos) } else { g.body.pos }) + ahead(yaw) * 30.0; let mut ev = vec![]; g.bosses.spawn(v.as_str().unwrap_or(""), p, &mut ev)?; }
                     "scope" => { power = v.as_f64().map(|p| p as f32); input.telescope = power.is_some(); if power.is_none() { g.scope = 0.0; } }
                     "look" => [yaw, pitch] = pair(v)?,
                     "turn" => turn = pair(v)?,

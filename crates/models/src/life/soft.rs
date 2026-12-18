@@ -10,7 +10,9 @@ const INK: Vec3 = Vec3::new(0.012, 0.012, 0.014);
 
 pub fn make(s: Species) -> Option<Model> {
     Some(match s {
-        Species::MoonJelly => moonjelly(), Species::Stinger => stinger(), Species::LionsMane => lionsmane(), Species::Squid => squid(),
+        Species::MoonJelly => moonjelly(), Species::Stinger => stinger(), Species::LionsMane => lionsmane(), Species::Squid => squid(0.45, rgb(0.82, 0.68, 0.6), rgb(0.42, 0.14, 0.09), false),
+        // The giant of the deep: red, with lights down its mantle and along its arms.
+        Species::GiantSquid => squid(9.0, rgb(0.7, 0.2, 0.14), rgb(0.32, 0.04, 0.04), true),
         Species::Octopus => octopus(0.95, rgb(0.4, 0.16, 0.09), rgb(0.2, 0.06, 0.04), rgb(0.78, 0.62, 0.42), 0.0), Species::CurledOctopus => octopus(0.5, rgb(0.85, 0.26, 0.07), rgb(0.5, 0.12, 0.04), rgb(0.95, 0.72, 0.5), 1.0),
         Species::Clam => clam(), Species::Cucumber => cucumber(), Species::Seastar => seastar(), Species::Urchin => urchin(), Species::GardenEel => gardeneel(), Species::Seahorse => seahorse(), _ => return None,
     })
@@ -74,10 +76,9 @@ fn lionsmane() -> Model {
 }
 
 /// A reef squid under way: it goes fins first, its arms trailing.
-fn squid() -> Model {
-    let (pale, brown) = (rgb(0.82, 0.68, 0.6), rgb(0.42, 0.14, 0.09));
+fn squid(long: f32, pale: Vec3, brown: Vec3, glow: bool) -> Model {
     let s = Shape::new(&[[-0.14, 0.04, -0.04, 0.042], [-0.07, 0.048, -0.048, 0.055], [-0.035, 0.044, -0.044, 0.046], [-0.02, 0.062, -0.062, 0.064], [0.08, 0.076, -0.076, 0.078], [0.22, 0.07, -0.07, 0.072], [0.36, 0.046, -0.046, 0.047], [0.46, 0.018, -0.018, 0.018], [0.5, 0.003, -0.003, 0.004]]);
-    levels(0.45, |c| {
+    levels(long, |c| {
         let xs = match c.q { 0 => vec![-0.135, -0.1, -0.06, -0.035, -0.018, 0.03, 0.1, 0.18, 0.26, 0.34, 0.42, 0.47], 1 => vec![-0.12, -0.05, -0.02, 0.1, 0.26, 0.42], _ => vec![-0.08, 0.1, 0.35] };
         let skin = |x: f32, e: f32| mix(pale, brown, 0.25 + 0.75 * sm(0.48, 0.62, noise(vec3(x * 55.0, e * 5.0, 2.0))) * sm(-0.6, 0.4, e));
         c.hull(&s, &xs, &[], &[c.n(6, 3, 2)], (-0.142, 0.501), &skin);
@@ -89,6 +90,7 @@ fn squid() -> Model {
             let p: Vec<Vec3> = (0..=n).map(|k| { let t = k as f32 / n as f32; let r = 0.024 + 0.016 * (t * PI).sin(); vec3(-0.125 - l * t, sn * r - 0.012 * t, co * r) }).collect();
             c.tube(&p, c.n(4, 3, 3), &|t| if club { 0.005 + 0.008 * sm(0.7, 0.85, t) * sm(1.02, 0.9, t) } else { 0.0135 * (1.0 - 0.85 * t) }, &|t, _| mix(pale, brown, 0.35 + 0.25 * (t * 25.0).sin())); }
         if c.q < 2 { let (p, o) = (s.at(-0.075, 0.1, 1.0), Vec3::Z); let n = c.n(10, 5, 3); c.both(|c| c.dome(p, o, n, &[(0.0, 0.016), (0.013, 0.014), (0.025, 0.007), (0.03, -0.008)], &[INK, rgb(0.62, 0.78, 0.74), rgb(0.5, 0.5, 0.45)])); }
+        if glow { let n = c.n(9, 5, 3); c.of(Mat::Glow, |c| { for k in 0..n { let x = 0.42 - 0.5 * k as f32 / n as f32; for e in [0.55f32, -0.55] { c.mark(&s, x, e, 0.008, 0.012, 0.0, 4, rgb(0.3, 0.75, 1.0)); } } c.both(|c| c.blob(vec3(-0.46, -0.008, 0.03), Vec3::splat(0.012), 3, 5, &|_| rgb(0.3, 0.75, 1.0))); }); }
     })
 }
 

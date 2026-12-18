@@ -3,8 +3,10 @@
 //! Animals come in groups (a ball, a patch of reef, a pod, one whale), each with a middle that travels or stays. Every step the
 //! groups are led on (`groups`), then every animal is moved by its way of life (`shoal`, `swim`, `pod`), then those who deal
 //! with the player have their say (`shark`, `gaunt`). Groups come into being out of sight and go out of it (`spawn`).
-use crate::{event::{Cue, Event, Events}, ids::*, math::*, seas::Climate, solid::Solid};
+use crate::{event::{Cue, Event, Events}, ids::*, items::Item, math::*, seas::Climate, solid::Solid};
 use glam::{Vec2, Vec3, vec2, vec3};
+mod beast;
+mod fight;
 mod gaunt;
 mod groups;
 mod guide;
@@ -14,6 +16,7 @@ mod shark;
 mod shoal;
 mod spawn;
 mod swim;
+mod wing;
 #[cfg(test)]
 mod tests;
 use kinds::{Way, family, kind};
@@ -21,7 +24,15 @@ use kinds::{Way, family, kind};
 #[derive(Clone, Copy, Debug)]
 pub struct Animal { pub id: u32, pub species: Species, pub pos: Vec3, pub yaw: f32, pub pitch: f32, pub roll: f32, /// Body length against the usual for its kind.
     pub scale: f32, /// Moment of its stroke, radians, and how hard it strokes 0..1.
-    pub phase: f32, pub stroke: f32 }
+    pub phase: f32, pub stroke: f32, /// How it holds itself: `STAND`, `GRAZE`, `LIE`, `REAR`, `HID`, `FLY`.
+    pub pose: u8, /// 1 as a blow lands, running down to 0: it flinches and shows it.
+    pub hurt: f32 }
+pub const STAND: u8 = 0;
+pub const GRAZE: u8 = 1;
+pub const LIE: u8 = 2;
+pub const REAR: u8 = 3;
+pub const HID: u8 = 4;
+pub const FLY: u8 = 5;
 /// What the life knows of the player.
 pub struct Prey { pub pos: Vec3, pub eye: Vec3, pub look: Vec3, pub vel: Vec3, pub swimming: bool, pub under: bool, pub ashore: bool, pub aboard: bool, /// How far the light they hold keeps the Gaunts off, metres (0: none).
     pub light: f32, pub bleeding: bool, pub creative: bool, pub shark: f32 }
@@ -32,7 +43,8 @@ pub struct Scene<'a> { pub night: f32, pub time: f32, pub climate: Climate, pub 
 #[derive(Clone, Copy, Debug)]
 pub struct Attack { pub ring: f32, pub mark: (f32, f32), pub from: Vec3 }
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Blow { Shark, Gaunt }
+pub enum Blow { Shark, Gaunt, /// Something of the land that bites, butts or mauls.
+    Beast(Species) }
 pub struct GuideEntry { pub species: Species, pub title: &'static str, pub latin: &'static str, pub text: &'static str, /// Where it lives: for the guide's blanks.
     pub habitat: &'static str, /// Metres down, from and to (negative: in the air).
     pub depth: (f32, f32) }
@@ -50,13 +62,15 @@ const REEF_MOST: usize = 330;
 struct Mind { vel: Vec3, want: Vec3, home: Vec3, /// The ground under it and just ahead, as last asked.
     bed: f32, seed: f32, since: f32, fear: f32, /// 0 to 1 as it comes into being.
     grown: f32, group: u16, /// Which of its group it is.
-    member: u16, act: u8 }
+    member: u16, act: u8, /// What it can take before it dies, and seconds until it may do its next thing.
+    hp: f32, wait: f32 }
 #[derive(Clone, Copy, Debug)]
 struct Group { on: bool, sp: Species, n: u16, at: Vec3, yaw: f32, speed: f32, goal: Vec3, act: u8, since: f32, next: f32, seed: f32, /// Off, and not coming back.
     leave: bool, /// The patch of ground it belongs to (0: none), and whether it keeps under something afloat.
     patch: u64, shelter: bool, /// Times it has done what it does.
     count: u8, until: f32, /// Where its middle last had the water it needs.
-    good: Vec3 }
+    good: Vec3, /// Called up by a command: it stays whatever the sea and the hour.
+    kept: bool }
 /// Everything an animal is moved by, this step.
 struct Ctx<'a> { beds: &'a Beds, dt: f32, time: f32, frame: u32, p: &'a Prey, scene: &'a Scene<'a>, solid: &'a Solid<'a>, /// The player's middle.
     mid: Vec3, fam: u8, calm: f32, /// The lowest a trough goes: nothing under this need ask how high the water is.
@@ -91,6 +105,12 @@ pub struct Life {
     grid: shoal::Grid, /// What fish part round: where, and how near.
     threats: Vec<(Vec3, f32)>, scare: (Vec3, f32),
     hunt: shark::Hunt, haunt: gaunt::Haunt, chirp: f32, gull: f32, called: bool, beds: Beds,
+    /// What the dead gave, for the game to put in the bag: taken out each step.
+    pub spoils: Vec<(Item, u16, Vec3)>,
+    /// Asked for by a command, to be made at the next step; ground found to have nothing living on it; when the last warning was said.
+    asked: Vec<(Species, Vec3)>, bare: [u64; 64], bare_at: usize, warned: f32,
+    /// A fire that frightens what is near it: where, how far, and until when.
+    fright: (Vec3, f32, f32),
 }
 impl Default for Life { fn default() -> Self { Self::new(0) } }
 const BEDS: usize = 8192;
@@ -103,7 +123,7 @@ impl Life {
         // The rare ones are not all there on the first morning.
         let mut next = [0.0; Species::COUNT];
         for k in &kinds::KINDS { if k.rest > 40.0 { next[k.sp.n()] = k.rest * rng.range(0.15, 0.6); } }
-        Self { animals: Vec::with_capacity(MOST), attack: None, held: None, trust: 0.0, minds: Vec::with_capacity(MOST), groups: Vec::with_capacity(128), rng, seed, ids: 0, time: 0.0, frame: 0, next, many: [0; Species::COUNT], last: Vec3::ZERO, started: false, spawn_in: 0.0, bad: [0; 64], bad_at: 0, grid: shoal::Grid::new(), beds: Beds(vec![std::cell::Cell::new((i32::MIN, 0, 0, 0.0)); BEDS]), threats: Vec::with_capacity(40), scare: (Vec3::ZERO, -1.0), hunt: shark::Hunt::default(), haunt: gaunt::Haunt::default(), chirp: 0.0, gull: 4.0, called: false }
+        Self { animals: Vec::with_capacity(MOST), attack: None, held: None, trust: 0.0, minds: Vec::with_capacity(MOST), groups: Vec::with_capacity(128), rng, seed, ids: 0, time: 0.0, frame: 0, next, many: [0; Species::COUNT], last: Vec3::ZERO, started: false, spawn_in: 0.0, bad: [0; 64], bad_at: 0, grid: shoal::Grid::new(), beds: Beds(vec![std::cell::Cell::new((i32::MIN, 0, 0, 0.0)); BEDS]), threats: Vec::with_capacity(40), scare: (Vec3::ZERO, -1.0), hunt: shark::Hunt::default(), haunt: gaunt::Haunt::default(), chirp: 0.0, gull: 4.0, called: false, spoils: Vec::with_capacity(8), asked: Vec::with_capacity(16), bare: [0; 64], bare_at: 0, warned: -60.0, fright: (Vec3::ZERO, 0.0, -1.0) }
     }
     /// Spawns and drops by distance, moves everything. Returns a blow landed on the player this step.
     pub fn tick(&mut self, dt: f32, prey: &Prey, scene: &Scene, solid: &Solid, events: &mut Events) -> Option<Blow> {
@@ -122,6 +142,7 @@ impl Life {
         self.last = prey.pos;
         self.started = true;
         self.drop_far(&c, fresh);
+        self.summoned(&c);
         self.spawn(&c, fresh);
         self.threats(&c);
         self.lead(&c, events);
@@ -131,8 +152,11 @@ impl Life {
         self.whales(&c, events);
         let a = self.hunting(&c, events);
         let b = self.haunting(&c, events);
+        let w = self.beasts(&c, events);
+        self.wings(&c);
+        for a in &mut self.animals { a.hurt = (a.hurt - dt * 2.5).max(0.0); }
         self.beds = beds;
-        a.or(b)
+        a.or(b).or(w)
     }
     /// Fish netted or speared from a shoal in reach of `p` along `dir`.
     pub fn net(&mut self, p: Vec3, dir: Vec3, spear: bool, better: bool) -> u16 {

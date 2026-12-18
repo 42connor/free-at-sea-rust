@@ -1,0 +1,46 @@
+/*
+ * The chat line: a short log at the bottom left, over the breath and hunger rings, and a one-line box under it that is
+ * there only while it is open. (owner: COMMANDS; made by crates/app/src/ui/hud/chat.rs; builds on base.css)
+ *
+ *   .chat            the whole of it; .away while the game is not being played, .open while the box has the keyboard
+ *   .chat-log        the lines, newest lowest; a line goes .old when it has been read, and is seen again while .open
+ *   .chat-hint       what the word being typed could be (.chat-o, the one that is in .on), or how the command is used
+ *   .chat-row        the box
+ *   .chat-b          the button a finger opens it with, left of the row of buttons at the top
+ */
+.chat { position: absolute; z-index: var(--z-pad); left: var(--el); bottom: calc(var(--eb) + 5.25rem); width: min(30rem, 46vw); display: grid; gap: var(--s1); justify-items: start; pointer-events: none; }
+.chat.away { display: none; }
+.chat-log { display: grid; gap: 0.125rem; justify-items: start; width: 100%; }
+.chat-l { max-width: 100%; padding: 0.125rem var(--s2); border-radius: var(--r1); background: rgb(7 20 31 / 0.55); font-size: var(--t-s); line-height: 1.35; overflow-wrap: anywhere; transition: opacity 1.2s; }
+.chat-l.is-good { color: var(--good); }
+.chat-l.is-bad { color: var(--bad); }
+.chat-l.is-grand { color: var(--accent); font-weight: 600; }
+.chat-l.old { opacity: 0; }
+.chat.open .chat-l { background: var(--glass); }
+.chat.open .chat-l.old { opacity: 1; transition: none; }
+
+.chat-hint { display: none; flex-wrap: wrap; gap: 0.25rem; max-width: 100%; font-size: var(--t-s); }
+.chat.open .chat-hint:not(:empty) { display: flex; }
+.chat-o, .chat-use { padding: 0.0625rem 0.4375rem; border-radius: var(--r1); background: var(--glass); color: var(--paper-2); white-space: nowrap; }
+.chat-use { white-space: normal; }
+.chat-o.on { background: var(--accent); color: var(--ink); font-weight: 600; }
+.chat-o.more { background: none; text-shadow: var(--halo); }
+
+.chat-row { display: none; width: 100%; }
+.chat.open .chat-row { display: block; pointer-events: auto; }
+.chat-in { display: block; width: 100%; height: 2.25rem; padding: 0 var(--s3); border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--glass-2); color: var(--paper); font: inherit; outline: none; box-shadow: var(--shadow); user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+.chat-in:focus { border-color: var(--accent); }
+.chat-in::placeholder { color: var(--paper-2); }
+
+/* A finger: the box is at the top, clear of the stick and of the keyboard that comes up, and its button is by the others. */
+.chat-b { display: none; position: absolute; z-index: var(--z-pad); right: calc(var(--er) - 0.25rem + 5 * var(--tap)); top: calc(var(--et) - 0.25rem); background: none; filter: drop-shadow(0 0 2px rgb(7 20 31 / 0.95)) drop-shadow(0 1px 3px rgb(7 20 31 / 0.8)); font-size: 1.0625rem; --pen: 2; }
+html.touching .chat-b { display: grid; }
+html.touching .chat.away ~ .chat-b, html.touching .chat.open ~ .chat-b { display: none; }
+.touching .chat { bottom: auto; top: calc(var(--et) + 3.25rem); width: min(26rem, 60vw); }
+.touching .chat-row { order: -2; }
+.touching .chat-hint { order: -1; }
+.touching .chat-in { height: var(--tap); font-size: 1rem; }
+@media (max-width: 640px) and (orientation: portrait) {
+	.touching .chat { width: calc(100vw - var(--el) - var(--er)); }
+	.touching .now-w { max-width: calc(100vw - var(--el) - var(--er) - 3.25rem - 6 * var(--tap) + 0.5rem); }
+}

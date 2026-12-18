@@ -77,10 +77,12 @@ async fn card(canvas: HtmlCanvasElement, lib: Arc<Library>, s: fas_gfx::Settings
     let surface = None;
     let mut g = Renderer::new(&instance, surface, size, &lib.models, s).await?;
     host::mark("fas-card");
-    // The slow things one at a time, with a breath between for the page.
+    // What a first picture needs is compiled in the background where the browser can (host.js, `dry`), the title still moving.
+    if host::dry(true) { g.rehearse(false); host::dry(false); host::step("Mixing the colours", 0.82).await; host::pipes(20000.0).await; }
+    // Then made: the slow things one at a time, with a breath between for the page.
     loop { let k = g.warm(); if !(k < 1.0) { break; } host::step("Mixing the colours", 0.8 + 0.2 * k).await; }
-    // Drawn with before they are compiled, they would hold the whole page still: wait for them here, where the title can still move.
-    host::step("Mixing the colours", 0.97).await; host::pipes(45000.0).await;
+    // The other pipelines likewise, while the game is already on the screen; the renderer does without them until then.
+    if host::dry(true) { g.rehearse(true); host::dry(false); let held = g.hold(); wasm_bindgen_futures::spawn_local(async move { host::pipes(30000.0).await; held.store(false, std::sync::atomic::Ordering::Relaxed); }); }
     host::mark("fas-warm");
     Ok(g)
 }
@@ -370,7 +372,9 @@ impl App {
     // ── Input ──
     fn asked(&self, a: Act) -> bool { self.hud.prompts.iter().any(|p| p.act == a) }
     fn key(&mut self, id: &'static str, shift: bool) {
-        let sheet = match id { "bench" => Some(Sheet::Bench), "chart" => Some(Sheet::Chart), "pack" => Some(Sheet::Pack), "guide" => Some(Sheet::Guide), "parts" => Some(Sheet::Parts), _ => None };
+        // The chat line (ui/hud/chat.rs): it takes the keyboard until it is sent or shut.
+        if id == "chat" || id == "command" { if matches!(self.phase, Phase::Play) && self.sheet.is_none() && self.over.is_none() { self.keys.borrow_mut().clear(); crate::ui::hud::chat::open(if id == "command" { "/" } else { "" }); } return; }
+        let sheet = match id { "bench" => Some(Sheet::Bench), "chart" => Some(Sheet::Chart), "pack" => Some(Sheet::Pack), "guide" => Some(Sheet::Guide), "parts" => Some(Sheet::Parts), "spells" => Some(Sheet::Spells), _ => None };
         if let Some(s) = sheet { if self.over.is_none() && !matches!(self.sheet, Some(Sheet::Keys | Sheet::Settings | Sheet::Saves)) { self.toggle(s); } return; }
         if self.stopped() { return; }
         // What the screen says a key does is what it does: that is how righting a boat and whistling for a tow are asked.
@@ -390,7 +394,8 @@ impl App {
         match p {
             Press::Escape => if self.sheet.is_some() { self.close(); } else if play && self.over.is_some() { self.ask(Ask::CloseCard); } else if play { self.open(Some(Sheet::Pause)); },
             Press::Unlocked => if play && self.sheet.is_none() && self.over.is_none() { self.open(Some(Sheet::Pause)); },
-            Press::Hints => { let mut s = self.settings.clone(); s.hints = !s.hints; self.set(s); }
+            // (UX) F1 held shows every key for what you are doing (ui/hud/more.rs): hints are switched in Settings.
+            Press::Hints => {}
             Press::Counter => { let mut s = self.settings.clone(); s.fps = !s.fps; self.set(s); }
             _ if !play => {}
             Press::Digit(n) => if n > 0 && self.sheet.is_none() { if self.over.is_none() { self.act(Act::Bar(n - 1)); } else if n as usize <= self.answers() { self.ask(Ask::Answer(n - 1)); } },
@@ -447,6 +452,7 @@ impl App {
             run: touch.run || pad.run || held(b::L3) || if self.settings.hold_run { keys.held("run") } else { self.run },
             main: main || touch.main || if helm { held(b::RB) } else { pad.right > 0.5 }, alt, yaw: self.yaw, pitch: self.pitch,
             telescope: keys.held("scope") || touch.scope || alt && !build || !helm && pad.left > 0.5,
+            cast: keys.held("cast"),
         }
     }
 
@@ -476,6 +482,7 @@ impl App {
         let (stopped, playing, title) = (self.stopped(), matches!(self.phase, Phase::Play), matches!(self.phase, Phase::Title));
         if playing && !stopped { self.advance(dt, &input); }
         if playing { self.watch_over(); }
+        crate::ui::hud::chat::frame(self, dt);
         self.pointer(playing);
         self.ask_ground();
         if playing && self.flying == 0 && self.view.ready() >= 1.0 { self.asides(); }
@@ -514,17 +521,19 @@ impl App {
     }
     fn heed(&mut self) {
         let from = self.events.len(); self.events.append(&mut self.game.events);
-        let (ear, yaw) = (self.game.body.eye(), self.yaw); let mut dawn = false; let mut sound = self.sound.borrow_mut();
+        let (ear, yaw) = (self.game.body.eye(), self.yaw); let mut dawn = false; let mut bench = false; let mut sound = self.sound.borrow_mut();
         for e in &self.events[from..] {
             sound.hear(e, ear, yaw);
             match e {
                 Event::Shake(f) => host::rumble(f.clamp(0.0, 1.0), f.clamp(0.0, 1.0) * 0.6, 120.0 + 180.0 * f.clamp(0.0, 1.0)),
                 Event::Sound(Cue::Hurt | Cue::Bite, ..) => host::rumble(1.0, 1.0, 220.0),
                 Event::Sound(Cue::Place | Cue::Chip | Cue::Strike, _, f) => host::rumble(0.0, 0.35 * f.clamp(0.0, 1.0), 45.0),
-                Event::Dawn(_) => dawn = true, _ => {}
+                Event::Dawn(_) => dawn = true, Event::Open(_) => bench = true, _ => {}
             }
         }
         if dawn && self.settings.autosave { self.due = Some(false); }
+        drop(sound);
+        if bench && self.sheet.is_none() && self.over.is_none() { self.open(Some(Sheet::Bench)); }
     }
     fn watch_over(&mut self) {
         if self.game.talk.is_none() && self.game.progress.cards.is_empty() { if self.over.take().is_some() { self.ui.over(None); if self.sheet.is_none() { self.take_pointer(); } } return; }
@@ -532,7 +541,7 @@ impl App {
         if o != self.over { if self.over.is_none() { self.keys.borrow_mut().clear(); } self.refill(); self.ui.over(o.as_ref()); self.over = o; self.still = 0; }
     }
     fn pointer(&mut self, playing: bool) {
-        let free = !playing || self.sheet.is_some() || self.over.is_some(); let fingers = self.ui.touch.active();
+        let free = !playing || self.sheet.is_some() || self.over.is_some() || crate::ui::hud::chat::is_open(); let fingers = self.ui.touch.active();
         let mut k = self.keys.borrow_mut(); k.playing = !free; k.may_lock = !free && !fingers;
         if free && k.locked && !k.letting { k.letting = true; drop(k); self.doc.exit_pointer_lock(); return; }
         if self.hinted || free { return; }
@@ -597,6 +606,8 @@ impl App {
     }
     /// A frame now, whether or not the browser would draw one.
     pub fn frame_now(&mut self) { self.frame(self.last + 1.0 / 60.0); }
+    /// The chat line was sent: the pointer is taken back, if the game is what is up.
+    pub fn retake(&mut self) { if matches!(self.phase, Phase::Play) && self.sheet.is_none() && self.over.is_none() { self.take_pointer(); } }
 }
 #[cfg(target_arch = "wasm32")]
 fn heap() -> f32 { core::arch::wasm32::memory_size(0) as f32 / 16.0 }

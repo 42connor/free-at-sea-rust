@@ -7,7 +7,7 @@ pub mod touch;
 pub mod sheets;
 pub mod start;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sheet { Pause, Bench, Chart, Pack, Guide, Parts, Settings, Keys, Saves, Boats }
+pub enum Sheet { Pause, Bench, Chart, Pack, Guide, Parts, Settings, Keys, Saves, Boats, Spells }
 /// What the interface asks of the shell.
 #[derive(Clone, Debug)]
 pub enum Out { Act(Act), Ask(Ask), Open(Sheet), Close, Settings(Settings), New(NewWorld), /// A saved world's slot.

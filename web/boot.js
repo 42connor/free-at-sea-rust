@@ -112,6 +112,8 @@ const start = async () => {
 			/** Draws so many frames now, 1/60 s apart: for a hidden tab, where the browser draws none. */
 			frames: async (n = 1) => { for (let k = 0; k < n; k++) { glue.dev_frame(); await new Promise((r) => setTimeout(r)); } },
 			sheet: glue.dev_sheet, save: glue.dev_save, title: glue.dev_title,
+			/** A line as the chat box sends it, "/time set night": the answers, as [words, tone]. */
+			cmd: (line) => JSON.parse(glue.dev_cmd(line)),
 		};
 	}
 	if (!dev && "serviceWorker" in navigator && location.protocol !== "file:") {

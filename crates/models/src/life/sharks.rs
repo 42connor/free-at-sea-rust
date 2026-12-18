@@ -7,20 +7,20 @@ use std::f32::consts::TAU;
 
 const UPPER: [[f32; 2]; 13] = [[0.03, 0.0], [0.004, 0.035], [-0.036, 0.085], [-0.076, 0.14], [-0.106, 0.183], [-0.124, 0.205], [-0.138, 0.2], [-0.132, 0.178], [-0.12, 0.17], [-0.104, 0.12], [-0.088, 0.065], [-0.078, 0.025], [-0.08, 0.0]];
 const LOWER: [[f32; 2]; 10] = [[0.03, 0.0], [0.004, 0.022], [-0.036, 0.055], [-0.078, 0.09], [-0.104, 0.11], [-0.116, 0.112], [-0.112, 0.096], [-0.096, 0.062], [-0.084, 0.028], [-0.08, 0.0]];
-const SMALL: [[f32; 2]; 6] = [[0.03, 0.0], [0.008, 0.022], [-0.014, 0.036], [-0.026, 0.032], [-0.03, 0.012], [-0.042, 0.0]];
+pub(super) const SMALL: [[f32; 2]; 6] = [[0.03, 0.0], [0.008, 0.022], [-0.014, 0.036], [-0.026, 0.032], [-0.03, 0.012], [-0.042, 0.0]];
 const INK: Vec3 = Vec3::new(0.02, 0.02, 0.022);
 
 pub fn make(s: Species) -> Option<Model> {
     Some(match s { Species::Whitetip => whitetip(), Species::Hammerhead => hammerhead(), Species::WhaleShark => whaleshark(), Species::Manta => manta(), Species::Stingray => stingray(), Species::Moray => moray(), _ => return None })
 }
 /// The upright tail: a long lobe above and a short one below, `up` and `down` against the whitetip's.
-fn tail(c: &mut Clay, at: Vec3, up: f32, down: f32, col: &dyn Fn(f32, f32) -> Vec3) {
+pub(super) fn tail(c: &mut Clay, at: Vec3, up: f32, down: f32, col: &dyn Fn(f32, f32) -> Vec3) {
     let (r, k) = (c.n(8, 3, 1), c.n(4, 2, 1)); let f = Foil { sink: 0.0, ..Foil::new(r, k, 0.018) };
     let o = |o: &[[f32; 2]], s: f32| o.iter().map(|p| [p[0] * (0.6 + 0.4 * s), p[1] * s]).collect::<Vec<_>>();
     c.within(Mat4::from_translation(at), |c| { c.fin(&o(&UPPER, up), f, &|u, _| col(u, 1.0)); c.within(Mat4::from_scale(vec3(1.0, -1.0, 1.0)), |c| c.fin(&o(&LOWER, down), f, &|u, _| col(u, -1.0))); });
 }
-fn under(c: &mut Clay, p: Vec3, o: &[[f32; 2]], f: Foil, col: &dyn Fn(f32, f32) -> Vec3) { c.within(Mat4::from_translation(p) * Mat4::from_scale(vec3(1.0, -1.0, 1.0)), |c| c.fin(o, f, col)); }
-fn gills(c: &mut Clay, s: &Shape, x: f32, step: f32, h: f32, ink: Vec3) { if c.q == 0 { for n in 0..5 { let x = x - n as f32 * step; let h = h - 0.03 * n as f32; c.line(s, &[[x + 0.003, h], [x - 0.003, 0.0], [x + 0.002, -h - 0.1]], 0.0036, 4, ink); } } }
+pub(super) fn under(c: &mut Clay, p: Vec3, o: &[[f32; 2]], f: Foil, col: &dyn Fn(f32, f32) -> Vec3) { c.within(Mat4::from_translation(p) * Mat4::from_scale(vec3(1.0, -1.0, 1.0)), |c| c.fin(o, f, col)); }
+pub(super) fn gills(c: &mut Clay, s: &Shape, x: f32, step: f32, h: f32, ink: Vec3) { if c.q == 0 { for n in 0..5 { let x = x - n as f32 * step; let h = h - 0.03 * n as f32; c.line(s, &[[x + 0.003, h], [x - 0.003, 0.0], [x + 0.002, -h - 0.1]], 0.0036, 4, ink); } } }
 
 fn whitetip() -> Model {
     let (back, belly, tip) = (rgb(0.17, 0.145, 0.11), rgb(0.9, 0.9, 0.86), rgb(0.93, 0.93, 0.9));

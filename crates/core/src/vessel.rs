@@ -3,10 +3,14 @@
 use crate::{body::EYE, event::*, ids::*, input::Input, land::Land, math::*, solid::{Floor, On}, swell::Water};
 use glam::{Quat, Vec2, Vec3, vec2, vec3};
 use serde::{Deserialize, Serialize};
+mod balloon;
 mod motion;
 mod table;
+mod wheels;
 #[cfg(test)]
 mod tests;
+pub use balloon::aloft;
+pub use wheels::{Car, WHEELS, car, dust};
 pub use motion::point_of_sail;
 use table::{FIGS, Fig};
 
@@ -29,6 +33,10 @@ pub struct Spec {
     pub plan: &'static str,
     /// Hull strength: how many metres down a sub's hull bears.
     pub holds: u8,
+    /// Goes on wheels, over the land.
+    pub rolls: bool,
+    /// Where the hands hold what steers her, in her own space (x ahead, y up, z right): the left hand, then the right.
+    pub grip: [Vec3; 2],
 }
 pub fn spec(id: VesselId) -> &'static Spec { &table::SPECS[id.n().min(table::SPECS.len() - 1)] }
 fn fig(id: VesselId) -> &'static Fig { &FIGS[id.n().min(FIGS.len() - 1)] }
@@ -57,7 +65,15 @@ pub struct Vessel {
     pub fuel: f32, pub bio: f32, pub moored: bool, pub airborne: bool, pub capsized: bool, pub hull: f32,
     /// Throttle -1..1, rudder -1..1, sail boom angle (+ to starboard), propeller phase: for drawing and sound.
     #[serde(skip)] pub throttle: f32, #[serde(skip)] pub rudder: f32, #[serde(skip)] pub boom: f32, #[serde(skip)] pub prop: f32,
+    /// What the hand asks of climb or dive, eased, -1..1: for the stick, the planes and the burner's lever.
+    #[serde(skip)] pub stick: f32,
+    /// How far each road wheel stands up into its arch, metres (front right, front left, rear right, rear left).
+    #[serde(skip)] pub susp: [f32; 4],
+    /// A balloon's sandbags let go, and whether her anchor is out.
+    #[serde(default)] pub bags: u8, #[serde(default)] pub anchor: bool,
     #[serde(skip)] st: State,
+    /// (ENCHANT) What is cast on her, put here each step by the game: a multiplier or a flag for speed, hull harm, depth, wind and lift.
+    #[serde(skip)] pub charm: crate::enchant::Charm,
 }
 /// What a hull is in the middle of: nothing that need be saved.
 #[derive(Clone, Debug, Default)]
@@ -73,10 +89,14 @@ struct State {
     said_low: bool, said_dry: bool, warn: &'static str,
     /// To be put in clear water before anything else.
     place: bool,
+    /// On wheels: how deep she is flooded, how much her tyres are slipping, what she is on, and whether she lies still.
+    sunk: f32, slip: f32, on: u8, still: bool, ground: Option<f32>,
+    /// A balloon: how hot the air in her is, where her anchor bit, how long she has sat on the water.
+    heat: f32, tether: Option<Vec2>, wet: f32,
 }
 impl Vessel {
     fn new(id: VesselId, pos: Vec3, yaw: f32) -> Self {
-        Self { id, pos, yaw, pitch: 0.0, roll: 0.0, vel: Vec3::ZERO, speed: 0.0, turn: 0.0, fuel: 1.0, bio: 0.0, moored: true, airborne: false, capsized: false, hull: 1.0, throttle: 0.0, rudder: 0.0, boom: 0.0, prop: 0.0, st: State { place: true, ..State::default() } }
+        Self { id, pos, yaw, pitch: 0.0, roll: 0.0, vel: Vec3::ZERO, speed: 0.0, turn: 0.0, fuel: 1.0, bio: 0.0, moored: true, airborne: false, capsized: false, hull: 1.0, throttle: 0.0, rudder: 0.0, boom: 0.0, prop: 0.0, stick: 0.0, susp: [0.0; 4], bags: 0, anchor: false, st: State { place: true, heat: 0.3, ..State::default() }, charm: Default::default() }
     }
     pub fn rotation(&self) -> Quat { Quat::from_rotation_y(-self.yaw) * Quat::from_rotation_z(self.pitch) * Quat::from_rotation_x(self.roll) }
     /// Seconds she has been off the water over a crest (0 on it).
@@ -100,6 +120,7 @@ impl Vessel {
         ok(&mut self.pitch, -1.5, 1.5); ok(&mut self.roll, -PI, PI); ok(&mut self.speed, -60.0, 200.0); ok(&mut self.turn, -4.0, 4.0);
         ok(&mut self.fuel, 0.0, 1.0); ok(&mut self.bio, 0.0, 1.0); ok(&mut self.hull, 0.0, 1.0); ok(&mut self.throttle, -1.0, 1.0); ok(&mut self.rudder, -1.0, 1.0); ok(&mut self.boom, -1.8, 1.8); ok(&mut self.prop, 0.0, TAU);
         if !self.vel.is_finite() { self.vel = Vec3::ZERO; }
+        ok(&mut self.stick, -1.0, 1.0); for v in &mut self.susp { ok(v, -1.0, 1.0); } ok(&mut self.st.heat, 0.0, 1.5); ok(&mut self.st.sunk, 0.0, 5.0); ok(&mut self.st.slip, 0.0, 1.0);
         ok(&mut self.st.lat, -60.0, 60.0); ok(&mut self.st.vy, -60.0, 60.0); if !self.st.kick.is_finite() { self.st.kick = Vec2::ZERO; }
     }
 }
@@ -119,13 +140,15 @@ pub struct Fleet {
     pub oil: f32, pub bio: f32, pub cans: u8,
     /// Where boats were last called out: the raft's side, for charging and mending beside a base that stands on the ground.
     #[serde(default)] quay: Option<Vec3>,
-    #[serde(skip)] sun: f32,
+    #[serde(skip)] sun: f32, #[serde(skip)] wind: Vec2,
     /// Trunks, rocks and ruins near the boat that is steered, and where she was when they were asked for.
     #[serde(skip)] posts: Vec<(Vec3, f32, f32)>, #[serde(skip)] posts_at: Option<Vec3>,
 }
 
 /// What every hull is moved against.
-struct Sea<'a> { fit: Fittings, air: &'a Wind, water: Water, land: &'a Land, keep_off: &'a [(Vec3, f32)], posts: &'a [(Vec3, f32, f32)], quay: Option<Vec3> }
+struct Sea<'a> { fit: Fittings, air: &'a Wind, water: Water, land: &'a Land, keep_off: &'a [(Vec3, f32)], posts: &'a [(Vec3, f32, f32)], quay: Option<Vec3>, decks: Decks<'a> }
+/// What is built and may be driven or landed on: the highest floor at or under a point, no more than so far under it.
+pub type Decks<'a> = &'a dyn Fn(Vec3, f32) -> Option<Floor>;
 
 impl Fleet {
     /// The skiff, moored beside the raft.
@@ -134,20 +157,25 @@ impl Fleet {
     /// Every boat, the one steered by `input` if any. `keep_off`: what hulls must not pass through besides the land (middle, radius).
     #[allow(clippy::too_many_arguments)]
     pub fn tick(&mut self, dt: f32, helm: Option<(u32, &Input)>, fit: Fittings, air: &Wind, water: Water, land: &Land, keep_off: &[(Vec3, f32)], events: &mut Events) {
+        self.tick_on(dt, helm, fit, air, water, land, keep_off, &|_, _| None, events);
+    }
+    /// The same, with the decks of what is built: wheels and a basket stand on them, and ride with them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick_on(&mut self, dt: f32, helm: Option<(u32, &Input)>, fit: Fittings, air: &Wind, water: Water, land: &Land, keep_off: &[(Vec3, f32)], decks: Decks, events: &mut Events) {
         if dt.is_nan() || dt <= 0.0 { return; }
         let dt = dt.min(0.25); let steps = (dt / 0.05).ceil().max(1.0); let h = dt / steps;
         let n0 = |v: f32, or: f32| if v.is_finite() { v } else { or }; let v0 = |v: Vec2, most: f32| if v.is_finite() { v.clamp_length_max(most) } else { Vec2::ZERO };
         let air = Wind { wind: v0(air.wind, 60.0), rough: n0(air.rough, 0.0).clamp(0.0, 1.0), sun: n0(air.sun, 0.0).clamp(0.0, 1.0), current: v0(air.current, 20.0), weed: n0(air.weed, 1.0).clamp(0.0, 1.0), cold: n0(air.cold, 0.0).clamp(0.0, 1.0) };
-        self.sun = air.sun;
+        self.sun = air.sun; self.wind = air.wind;
         // What stands in the way, asked for again only when she has gone some way: it is a search.
         if let Some(b) = helm.and_then(|(n, _)| self.boats.get(n as usize)) {
             let far = self.posts_at.is_none_or(|p| p.distance(b.pos) > 8.0);
             if far && b.pos.is_finite() { self.posts = if b.airborne { vec![] } else { land.posts(b.pos, fig(b.id).half + fig(b.id).mid + 18.0) }; self.posts_at = Some(b.pos); }
         } else { self.posts.clear(); self.posts_at = None; }
         let (posts, mut boats) = (std::mem::take(&mut self.posts), std::mem::take(&mut self.boats));
-        let sea = Sea { fit, air: &air, water, land, keep_off, posts: &posts, quay: self.quay };
+        let sea = Sea { fit, air: &air, water, land, keep_off, posts: &posts, quay: self.quay, decks };
         for b in &mut boats { b.mend(); }
-        for n in 0..boats.len() { if boats[n].st.place || motion::stranded(&boats[n], land) { motion::place(&mut boats, n, &sea); } }
+        for n in 0..boats.len() { if spec(boats[n].id).rolls { if boats[n].st.place { wheels::place(&mut boats, n, &sea, events); } } else if boats[n].st.place || motion::stranded(&boats[n], land) { motion::place(&mut boats, n, &sea); } }
         for _ in 0..steps as u32 {
             for (n, b) in boats.iter_mut().enumerate() { motion::step(b, h, helm.filter(|x| x.0 as usize == n).map(|x| x.1), &sea, events); }
             motion::between(&mut boats, h, land, events);
@@ -238,7 +266,8 @@ impl Fleet {
     }
     pub fn dials(&self, n: u32, fit: Fittings) -> Option<Dials> {
         let b = self.boats.get(n as usize)?; let (s, st) = (spec(b.id), &b.st); let (heading, point) = bearing(ahead(b.yaw));
-        let engine = if b.capsized { "Keel up".into() }
+        let engine = if s.rolls { wheels::says(b).into() } else if b.id == VesselId::Balloon { balloon::says(b, self.wind) }
+            else if b.capsized { "Keel up".into() }
             else if s.sails { if st.sail.is_empty() { "Under sail".into() } else { st.sail.to_string() } }
             else if st.rowing { if b.id == VesselId::Skiff { "Out oars".into() } else { "Paddling".into() } }
             else if st.dead { if s.drive == Drive::Electric { "Battery flat".into() } else { "Out of fuel".into() } }
@@ -248,7 +277,7 @@ impl Fleet {
             else if fig(b.id).planes && !b.airborne && b.speed > motion::plane_speed(s, fig(b.id)) { "On the plane".into() }
             else { format!("Ahead {:.0}%", b.throttle * 100.0) };
         let warn = if !st.warn.is_empty() { st.warn } else if s.drive != Drive::Wind && b.fuel <= 0.001 { if s.drive == Drive::Electric { "The battery is flat" } else { "Out of fuel" } }
-            else if s.drive != Drive::Wind && b.fuel < LOW { if s.drive == Drive::Electric { "Battery low" } else { "Fuel low" } } else if b.hull < 0.3 { "Her hull is badly hurt: lie beside your raft and she mends" } else { "" };
+            else if s.drive != Drive::Wind && b.fuel < LOW { if s.drive == Drive::Electric { "Battery low" } else { "Fuel low" } } else if b.hull < 0.3 { if s.rolls { "She is badly knocked about: leave her by your raft and she mends" } else { "Her hull is badly hurt: lie beside your raft and she mends" } } else { "" };
         Some(Dials { name: s.name.into(), knots: vec2(b.vel.x, b.vel.z).length() * 1.944, heading, point, fuel: if s.drive == Drive::Wind { 1.0 } else { b.fuel }, range_m: self.range(b, fit), engine, altitude: if b.airborne { st.clear.max(0.0) } else { 0.0 }, depth: st.depth, hull: b.hull, warn: warn.into() })
     }
 
@@ -258,7 +287,7 @@ impl Fleet {
         self.quay = Some(beside);
         if let Some(n) = self.boats.iter().position(|b| b.id == id) {
             let b = &mut self.boats[n]; let (fuel, bio, hull, yaw) = (b.fuel, b.bio, b.hull, b.yaw);
-            *b = Vessel { fuel, bio, hull, ..Vessel::new(id, beside, yaw) };
+            *b = Vessel { fuel, bio, hull, ..Vessel::new(id, beside, yaw) }; self.posts_at = None;
             return n as u32;
         }
         self.boats.push(Vessel::new(id, beside, 0.0)); self.boats.len() as u32 - 1
@@ -275,6 +304,40 @@ impl Fleet {
         b.bio = ((has * b.bio + bio) / (has + got)).clamp(0.0, 1.0); b.fuel = ((has + got) / s.tank).min(1.0);
         b.st.said_low = false; b.st.said_dry = false; b.st.dead = false;
         got
+    }
+}
+impl Fleet {
+    /// Headlamps and a burner's glow: where, and how far each throws its light.
+    pub fn lamps(&self, night: f32) -> Vec<(Vec3, f32)> {
+        let mut l = vec![];
+        for b in &self.boats {
+            let s = spec(b.id);
+            if s.rolls && night > 0.05 && !b.moored && !b.capsized && b.st.sunk < 0.6 { let q = b.rotation(); for z in [-0.3, 0.3] { l.push((b.pos + q * vec3(s.length * 0.5 + 5.0, 1.0, z * s.beam), 26.0)); } }
+            if b.id == VesselId::Balloon && b.throttle > 0.1 { l.push((b.pos + Vec3::Y * 3.2, 8.0 + 10.0 * b.throttle)); }
+        }
+        l
+    }
+    /// Whether a wagon that carries the store stands within reach: what is stowed aboard her goes home with her.
+    pub fn store_near(&self, p: Vec3) -> bool { self.boats.iter().any(|b| matches!(b.id, VesselId::Rover | VesselId::Truck) && !b.capsized && Self::gap(b, p) < 4.0) }
+    /// What else may be done at this helm: the press, and what it is called just now.
+    pub fn asks(&self, n: u32) -> Vec<(crate::input::Act, String)> {
+        use crate::input::Act; let Some(b) = self.boats.get(n as usize) else { return vec![] }; let mut v = vec![];
+        if b.id == VesselId::Balloon {
+            v.push((Act::Grab, if b.anchor { "Haul in the anchor".to_string() } else { "Let go the anchor".to_string() }));
+            if b.bags < balloon::BAGS { v.push((Act::Make, format!("Drop a sandbag ({} left)", balloon::BAGS - b.bags))); }
+        }
+        if spec(b.id).rolls && b.st.sunk > 0.3 { v.push((Act::Tow, "Winch her ashore".to_string())); }
+        v
+    }
+    /// One of those presses: what to say of it, if it did anything.
+    pub fn press(&mut self, n: u32, a: crate::input::Act, events: &mut Events) -> Option<(&'static str, Tone)> {
+        use crate::input::Act; let b = self.boats.get_mut(n as usize)?;
+        match (a, b.id) {
+            (Act::Grab, VesselId::Balloon) => { b.anchor = !b.anchor; b.st.tether = None; events.push(Event::Sound(Cue::Click, Some(b.pos), 0.6)); Some(if b.anchor { ("Anchor away: she will hold when it bites", Tone::Plain) } else { ("Anchor aboard", Tone::Plain) }) }
+            (Act::Make, VesselId::Balloon) if b.bags < balloon::BAGS => { b.bags += 1; events.push(Event::Sound(Cue::Take, Some(b.pos), 0.5)); if b.airborne { events.push(Event::Burst(b.pos - Vec3::Y * 0.4, vec3(0.76, 0.66, 0.42), 10)); } Some(("A sandbag gone: she is lighter", Tone::Good)) }
+            (Act::Tow, _) if spec(b.id).rolls => { b.st.place = true; b.st.sunk = 0.0; b.fuel = b.fuel.max(0.1); b.capsized = false; b.speed = 0.0; self.posts_at = None; Some(("Winched out", Tone::Good)) }
+            _ => None,
+        }
     }
 }
 /// Half the width of a hull seen from above, at `x` between its ends: full to a little past the middle, then drawn in to the bow.

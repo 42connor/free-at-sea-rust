@@ -33,6 +33,8 @@ pub struct Growth {
     at: Option<(i32, i32)>,
     reach: f32,
     digs: usize,
+    /// The land's count of growth taken and grown back, as last drawn.
+    crop: u32,
 }
 impl Growth {
     pub fn settled(&self) -> bool { self.at.is_some() && self.todo.is_empty() }
@@ -64,10 +66,18 @@ impl Growth {
         if land.digs.len() < self.digs { self.digs = 0; }
         if self.at.is_none() { self.digs = land.digs.len(); }
         for d in land.digs.get(self.digs..).unwrap_or(&[]) {
-            let c = ((d.at[0] / CHUNK).floor() as i32, (d.at[2] / CHUNK).floor() as i32);
-            if let Some(&t) = self.have.get(&c) { self.make(land, lib, c.0, c.1, 0, t, reach, up); }
+            let (lo, hi) = d.bounds(); let g = |v: f32| (v / CHUNK).floor() as i32;
+            for cz in g(lo.z)..=g(hi.z).min(g(lo.z) + 8) { for cx in g(lo.x)..=g(hi.x).min(g(lo.x) + 8) { if let Some(&t) = self.have.get(&(cx, cz)) { self.make(land, lib, cx, cz, 0, t, reach, up); } } }
         }
         self.digs = land.digs.len();
+        // What has been felled or gathered, or has grown back: those chunks again too.
+        if self.at.is_none() { self.crop = land.crop; }
+        if land.crop != self.crop {
+            let all = || self.have.keys().copied().filter(|c| ((glam::vec2(c.0 as f32, c.1 as f32) + 0.5) * CHUNK).distance(vec2(eye.x, eye.z)) < BIG).collect();
+            let list: Vec<(i32, i32)> = land.cropped(self.crop).unwrap_or_else(all);
+            for c in list { if let Some(&t) = self.have.get(&c) { self.make(land, lib, c.0, c.1, 0, t, reach, up); } }
+            self.crop = land.crop;
+        }
         let c = ((eye.x / CHUNK).floor() as i32, (eye.z / CHUNK).floor() as i32);
         if reach != self.reach { for c in std::mem::take(&mut self.have).into_keys() { for k in 0..3 { up.push(Upload::DropSet(key(c.0, c.1, k))); } } }
         if self.at != Some(c) || reach != self.reach { self.at = Some(c); self.reach = reach; self.plan(eye, reach, up); }
@@ -88,14 +98,14 @@ impl Growth {
     fn make(&self, land: &Land, lib: &Library, x: i32, z: i32, had: u8, want: u8, reach: f32, up: &mut Vec<Upload>) {
         let mut sets: [Vec<(ModelId, Vec<Instance>)>; 3] = Default::default();
         let mid = (vec2(x as f32, z as f32) + 0.5) * CHUNK;
-        let near: Vec<&Dig> = land.digs.iter().filter(|d| (d.at[0] - mid.x).abs() < CHUNK && (d.at[2] - mid.y).abs() < CHUNK).collect();
+        let near: Vec<&Dig> = land.digs.iter().filter(|d| { let (lo, hi) = d.bounds(); lo.x < mid.x + CHUNK && hi.x > mid.x - CHUNK && lo.z < mid.y + CHUNK && hi.z > mid.y - CHUNK }).collect();
         for (n, p) in land.scatter(x, z).iter().enumerate() {
             let c = class(p.kind);
             let of = 3 - c;
             if of <= had || of > want || !p.pos.is_finite() { continue; }
             let h = fas_core::noise::hash2(n as i32, x ^ z.rotate_left(12), p.kind as u32);
             if c == 0 && reach < 1.0 && (h >> 16) as f32 / 65536.0 > reach { continue; }
-            if near.iter().any(|d| Vec3::from(d.at).distance_squared(p.pos) < (d.r + 0.15).powi(2)) { continue; }
+            if land.gone(x, z, n) || near.iter().any(|d| d.far(p.pos) < 0.15) { continue; }
             let m = lib.get(Name::Scatter(p.kind, (h % flora::variants(p.kind).max(1) as u32) as u8));
             let mut i = Instance::at(p.pos, p.yaw, p.scale).tinted(p.tint);
             i.phase = (h & 1023) as f32 / 163.0;
@@ -104,7 +114,7 @@ impl Growth {
         for (c, s) in sets.into_iter().enumerate() {
             let of = 3 - c as u8;
             // On a fresh look at a dug chunk an empty set must still take the old one's place.
-            if of > had && of <= want && (!s.is_empty() || !near.is_empty()) { up.push(if s.is_empty() { Upload::DropSet(key(x, z, c as u8)) } else { Upload::Set(key(x, z, c as u8), s) }); }
+            if of > had && of <= want && (!s.is_empty() || !near.is_empty() || land.crop != 0) { up.push(if s.is_empty() { Upload::DropSet(key(x, z, c as u8)) } else { Upload::Set(key(x, z, c as u8), s) }); }
         }
     }
     pub fn forget(&mut self, up: &mut Vec<Upload>) { for c in self.have.keys() { for k in 0..3 { up.push(Upload::DropSet(key(c.0, c.1, k))); } } *self = Self::default(); }

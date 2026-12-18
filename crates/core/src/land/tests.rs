@@ -1,5 +1,5 @@
 use super::{*, plan::{Carve, Sea}};
-use crate::{math::Rng, seas};
+use crate::{event::{Cue, Event}, math::Rng, seas};
 use std::collections::HashMap;
 
 fn land(seed: u64, home: SeaId) -> Land { Land::new(Arc::new(Atlas::new(seed, home)), vec![]) }
@@ -334,4 +334,187 @@ fn hollows() {
         for c in &s.carves { if let Carve::Tube { a, b, ra, .. } = c { let (a, b) = (*a + m, *b + m); let d = (a - b).normalize_or_zero(); let eye = a + d * (*ra * 3.0 + 10.0) + Vec3::Y * 1.5; if n < 3 && !l.solid(eye) { shot(&l, &format!("hollow_{}_{n}", id.id()), eye, (a + b) * 0.5, true); n += 1; } } } }
     let mut l = land(7, SeaId::Isles); let mut r = Rng::new(3); let p = points(&l, 400, 12).into_iter().find(|p| p.y > 4.0 && p.y < 12.0 && l.normal(p.x, p.z).y > 0.97).unwrap(); for k in 0..60 { let a = k as f32 * 0.35; let _ = l.dig(p + vec3(a.cos() * 2.2, -0.3 - k as f32 * 0.14, a.sin() * 2.2), 1.15, 2, &mut r); }
     shot(&l, "dug", p + vec3(5.5, 5.0, 4.0), p - Vec3::Y * 2.0, true);
+}
+
+// ── Dry holes, clean digs, and what is taken off the land (dug.rs, reap.rs) ──
+/// A level place ashore, low enough to dig below the sea from and a good way from it, of ground a shovel takes.
+fn inland(l: &Land, seed: u64) -> Vec3 { inland_by(l, seed, |_| true) }
+fn inland_by(l: &Land, seed: u64, also: impl Fn(&Vec3) -> bool) -> Vec3 {
+    points(l, 6000, seed).into_iter().find(|p| also(p) && p.y > 1.4 && p.y < 2.6 && !l.holed(p.x, p.z) && matches!(l.ground_at(*p - Vec3::Y * 0.3), Ground::Sand | Ground::Soil | Ground::Grass)
+        && (0..24).all(|k| { let a = k as f32 * 0.2618; (1..=7).all(|m| { let h = l.height(p.x + a.cos() * m as f32 * 2.0, p.z + a.sin() * m as f32 * 2.0); h > 0.9 && h < p.y + 2.0 }) })).expect("a level place ashore")
+}
+/// Digs straight down as a player does: the spade at the ground a step ahead of the feet, which then stand where the floor now is.
+fn dig_down(l: &mut Land, at: Vec3, times: usize) -> Vec3 {
+    let mut r = Rng::new(5); let mut feet = at; let look = vec3(0.3, -0.95, 0.0).normalize();
+    for _ in 0..times {
+        let ahead = feet + Vec3::X * 0.5; let hit = vec3(ahead.x, l.floor_under(ahead + Vec3::Y * 1.2, 6.0).unwrap(), ahead.z);
+        l.dig_from(hit, Vec3::Y, feet, look, 0, &mut r).unwrap();
+        feet.y = l.floor_under(feet + Vec3::Y * 0.9, 40.0).unwrap();
+    }
+    feet
+}
+/// Walks from `from` the way `way` leads, as feet do: a step up of no more than the body takes, and room to stand. Where it got to.
+fn walk(l: &Land, from: Vec3, way: Vec2, far: f32) -> Vec3 {
+    let mut p = from; let mut gone = 0.0;
+    while gone < far {
+        let q = p + vec3(way.x, 0.0, way.y) * 0.2; let Some(y) = l.floor_under(q + Vec3::Y * 0.45, 2.0) else { break };
+        if y - p.y > 0.45 || [0.55, 0.9, 1.6].iter().any(|h| l.solid(q.with_y(y) + Vec3::Y * *h)) { break; }
+        p = q.with_y(y); gone += 0.2;
+    }
+    p
+}
+#[test]
+fn a_hole_ashore_is_dry_until_the_sea_is_let_in() {
+    let mut l = land(7, SeaId::Isles); let p = inland(&l, 21);
+    // A shaft of balls, as an old save has them, to four metres under the sea.
+    let mut y = p.y - 0.4; while y > -4.0 { l.take(Dig::ball(p.with_y(y), 1.0)); y -= 0.8; }
+    let deep = p.with_y(-3.0); assert!(!l.solid(deep) && !l.sea_at(deep) && !l.sea_at(p.with_y(-0.5)), "a hole dug ashore has no sea in it");
+    assert!(l.flooded().is_empty()); let mut holes = vec![[0.0f32; 4]; 3]; l.dry_holes(p, &mut holes); assert!(!holes.is_empty() && holes.len() <= 16);
+    assert!(holes.iter().any(|h| vec3(h[0], h[1], h[2]).distance(p.with_y(0.0)) < h[3]), "the mouth is covered: {holes:?}");
+    // Open sea is sea, and so is the ground's own solid rock as far as this asks.
+    let sea = points(&l, 400, 3).into_iter().find(|q| q.y < -6.0).unwrap(); assert!(l.sea_at(sea.with_y(-2.0)));
+    // A second hole near by, not joined: dry too, and still dry when the first floods.
+    let other = p + vec3(0.0, 0.0, 6.0); let mut y = other.y - 0.4; while y > -2.0 { l.take(Dig::ball(other.with_y(y), 1.0)); y -= 0.8; } assert!(!l.sea_at(other.with_y(-1.0)));
+    // A drift from the foot of the first out to the sea: dry all the way, until the last bite breaks through.
+    let way = (0..32).map(|k| Vec2::from_angle(k as f32 * 0.19635)).min_by_key(|w| (1..400).find(|m| l.height(p.x + w.x * *m as f32, p.z + w.y * *m as f32) < -3.2).unwrap_or(9999)).unwrap();
+    let mut s = 1.0; let mut broke = false;
+    while s < 400.0 {
+        let q = vec3(p.x + way.x * s, -2.0, p.z + way.y * s); l.take(Dig::ball(q, 1.0)); let ev = l.flooded(); let bare = l.bare();
+        // The lowest the untouched ground comes over this bite: the sea is in only when that is under the bite's top.
+        let low = (0..64).map(|k| { let a = k as f32 * 0.4; let m = (k / 16) as f32 * 0.3; bare.height(q.x + a.cos() * m, q.z + a.sin() * m) }).fold(f32::INFINITY, f32::min);
+        if !ev.is_empty() { assert!(low < -0.9, "{s}: it floods only where the sea was: {low}"); assert!(ev.iter().any(|e| matches!(e, Event::Flooded(_))) && ev.iter().any(|e| matches!(e, Event::Sound(Cue::Splash, ..))), "the sea coming in is told: {ev:?}"); broke = true; break; }
+        assert!(low > -1.6 && !l.sea_at(q), "{s}: still dry, with the ground over it at {low}"); s += 1.2;
+    }
+    assert!(broke && l.sea_at(deep) && l.sea_at(p.with_y(-0.5)) && l.sea_at(vec3(p.x + way.x * 3.0, -2.0, p.z + way.y * 3.0)), "the whole chain is wet");
+    assert!(!l.sea_at(other.with_y(-1.0)), "what is not joined stays dry"); l.dry_holes(p, &mut holes); assert!(!holes.is_empty() && holes.iter().all(|h| vec3(h[0], h[1], h[2]).distance(p.with_y(h[1])) > h[3]), "only the other hole is left to cover");
+    // Loaded again it is the same, and nothing is told of it.
+    let mut again = Land::new(l.atlas.clone(), l.digs.clone()); assert!(again.sea_at(deep) && !again.sea_at(other.with_y(-1.0)) && again.flooded().is_empty());
+    // Digs pushed in by hand, past `take`, are taken for wet until they are looked at.
+    let mut odd = land(7, SeaId::Isles); odd.digs.push(Dig::ball(deep, 1.0)); assert!(odd.sea_at(deep)); odd.take(Dig::ball(deep - Vec3::Y, 1.0)); assert!(!odd.sea_at(deep));
+}
+#[test]
+fn a_dig_on_the_seabed_is_wet() {
+    let mut l = land(7, SeaId::Isles); let mut r = Rng::new(2); let p = points(&l, 600, 5).into_iter().find(|p| p.y < -3.0 && p.y > -9.0 && l.normal(p.x, p.z).y > 0.95 && !l.holed(p.x, p.z) && matches!(l.ground_at(*p - Vec3::Y * 0.3), Ground::Sand | Ground::Mud)).unwrap();
+    let mut feet = p; for _ in 0..4 { l.dig_from(feet, Vec3::Y, feet + Vec3::X, vec3(-0.3, -0.9, 0.0), 0, &mut r).unwrap(); feet.y = l.floor_under(feet + Vec3::Y, 9.0).unwrap(); assert!(l.sea_at(feet + Vec3::Y * 0.3)); }
+    assert!(feet.y < p.y - 1.4 && l.flooded().is_empty()); let mut holes = vec![]; l.dry_holes(p, &mut holes); assert!(holes.is_empty());
+}
+#[test]
+fn digging_down_leaves_a_way_out() {
+    for seed in [21, 22, 23] {
+        let mut l = land(7, SeaId::Isles); let p = inland(&l, seed); let feet = dig_down(&mut l, p, 10);
+        assert!(feet.y < p.y - 4.0 && feet.y < -1.5, "ten digs go down: {} from {}", feet.y, p.y); assert!(!l.sea_at(feet + Vec3::Y * 0.9), "and the pit is dry under the sea's level");
+        // The floor is level: the same under the feet as a little to each side.
+        let floor = |x: f32, z: f32| l.floor_under(vec3(feet.x + 0.5 + x, feet.y + 0.9, feet.z + z), 3.0).unwrap(); assert!((floor(0.3, 0.3) - floor(-0.3, -0.3)).abs() < 0.02 && (floor(0.0, 0.5) - floor(0.0, -0.5)).abs() < 0.02);
+        // Out the way the last dig says, on foot, to the top.
+        let d = *l.digs.last().unwrap(); assert_eq!(d.kind, 1); let out = walk(&l, feet, d.way.into(), d.long + 6.0);
+        assert!(out.y > 0.9 && (l.bare().height(out.x, out.z) - out.y).abs() < 0.05 && out.distance(feet) > d.long && l.roof_over(out + Vec3::Y, 50.0).is_none(), "walked out to {out} from {feet}, top {}", p.y);
+        // Every dig of it can be drawn: the mesh is sound, has the floor, and no crack in it away from the chunk's edge.
+        let (cx, cz) = (chunk_of(p.x), chunk_of(p.z)); let m = l.mesh(0, cx, cz); sound_mesh(&m, "pit"); let at = feet + Vec3::X * 0.5;
+        if chunk_of(at.x) == cx { let h = strike(&m, at + Vec3::Y * 30.0, Vec3::NEG_Y); assert!(h.first().is_some_and(|h| h.1 && (at.y + 30.0 - h.0 - feet.y).abs() < 0.3), "{:?} {}", h.first(), feet.y); }
+        let o: Vec<_> = open_edges(&m, CHUNK).into_iter().filter(|e| e.0.x > 1.5 && e.0.x < 62.5 && e.0.z > 1.5 && e.0.z < 62.5).collect(); assert!(o.is_empty(), "{} open: {o:#?}", o.len());
+        // The mouth of it, at the sea's level and a wave over and under, is covered by the balls given; none of them reaches out over the sea.
+        let mut holes = vec![]; l.dry_holes(feet, &mut holes); assert!(!holes.is_empty() && holes.len() <= 16); let bare = l.bare();
+        for k in 0..4000 { let q = vec3(p.x + ((k % 40) as f32 - 20.0) * 0.5, [-0.4, 0.0, 0.4][k % 3], p.z + ((k / 40 % 40) as f32 - 20.0) * 0.5); if bare.solid(q) && !l.solid(q) && l.dug(q) < -0.1 { assert!(holes.iter().any(|h| vec3(h[0], h[1], h[2]).distance(q) < h[3]), "{q} in the pit is not covered by {holes:?}"); } }
+        for h in &holes { for k in 0..16 { let a = k as f32 * 0.3927; let w = (h[3] * h[3] - h[1] * h[1]).max(0.0).sqrt(); assert!(bare.height(h[0] + a.cos() * w, h[2] + a.sin() * w) > 0.0, "a ball over the sea: {h:?}"); } }
+    }
+}
+#[test]
+fn a_gallery_can_be_walked() {
+    let mut l = land(7, SeaId::Isles); let mut r = Rng::new(9);
+    // A bank to drive into: steep ground with level ground at its foot.
+    let p = points(&l, 4000, 31).into_iter().find(|p| p.y > 2.0 && !l.holed(p.x, p.z) && (0..8).any(|k| { let w = Vec2::from_angle(k as f32 * 0.785); l.height(p.x + w.x * 3.0, p.z + w.y * 3.0) > p.y + 4.0 && l.height(p.x + w.x * 14.0, p.z + w.y * 14.0) > p.y + 6.0 && l.height(p.x - w.x, p.z - w.y) < p.y + 0.6 })).expect("a bank");
+    let w = (0..8).map(|k| Vec2::from_angle(k as f32 * 0.785)).find(|w| l.height(p.x + w.x * 3.0, p.z + w.y * 3.0) > p.y + 4.0 && l.height(p.x + w.x * 14.0, p.z + w.y * 14.0) > p.y + 6.0).unwrap(); let dir = vec3(w.x, 0.0, w.y);
+    let mut feet = p; let mut dug = 0;
+    for _ in 0..40 {
+        let eye = feet + Vec3::Y * 1.6; let Some((t, n)) = l.raycast(eye, dir, 3.2) else { feet = walk(&l, feet, w, 0.6); continue };
+        let power = if matches!(l.ground_at(eye + dir * (t + 0.25)), Ground::Stone | Ground::OreRock | Ground::Lava | Ground::Marble) { 1 } else { 0 };
+        if n.y < 0.5 { l.dig_from(eye + dir * t, n, feet, dir, power, &mut r).unwrap(); dug += 1; } else { feet = walk(&l, feet, w, 0.6); }
+        if dug >= 8 { break; }
+    }
+    assert!(dug >= 8, "{dug} bites"); let d = *l.digs.last().unwrap(); assert_eq!(d.kind, 2);
+    let end = walk(&l, p, w, 60.0); assert!(end.distance(p) > 5.0 && l.in_cave(end + Vec3::Y), "walked in {} m to {end}", end.distance(p));
+    let back = walk(&l, end, -w, end.distance(p)); assert!(back.distance(p) < 1.0, "and out again: {back} {p}");
+}
+#[test]
+fn digs_keep() {
+    let old: Dig = serde_json::from_str(r#"{"at":[1.0,2.0,3.0],"r":0.9}"#).unwrap(); assert_eq!(old, Dig::ball(vec3(1.0, 2.0, 3.0), 0.9));
+    let mut l = land(7, SeaId::Isles); let p = inland(&l, 21); dig_down(&mut l, p, 3); let d = *l.digs.last().unwrap();
+    let s = serde_json::to_string(&l.digs).unwrap(); assert_eq!(serde_json::from_str::<Vec<Dig>>(&s).unwrap(), l.digs);
+    assert_eq!(Dig::of_flat(&d.flat()), Some(d)); assert_eq!(Dig::of_flat(&[1.0, 2.0, 3.0, 0.9]), Some(old)); assert_eq!(Dig::of_flat(&[1.0; 5]), None);
+    // Nothing unsound is kept, and no number breaks the asking.
+    for bad in [Dig { kind: 1, ..old }, Dig { kind: 2, way: [f32::NAN, 0.0], long: 3.0, top: 2.0, ..old }, Dig { kind: 9, way: [1.0, 0.0], long: 1.0, top: 1.0, ..old }, Dig { r: f32::INFINITY, ..old }] { let n = l.digs.len(); l.take(bad); assert_eq!(l.digs.len(), n, "{bad:?}"); }
+    for q in [Vec3::NAN, Vec3::splat(1e30), p] { l.sea_at(q); let mut o = vec![]; l.dry_holes(q, &mut o); l.grown_at(q, Vec3::X, 3.0); l.grown_at(p, q, f32::NAN); let _ = l.clone().dig_from(q, q, q, q, 0, &mut Rng::new(1)); }
+}
+#[test]
+fn growth_is_worked_and_grows_back() {
+    let mut l = land(7, SeaId::Isles);
+    // A tree, and its chunk laid as it is about a player.
+    let (cx, cz, n, tree) = points(&l, 400, 12).into_iter().filter(|p| p.y > 2.0).find_map(|p| { let (cx, cz) = (chunk_of(p.x), chunk_of(p.z)); l.scatter(cx, cz).into_iter().enumerate().find(|(_, t)| reap_of(t.kind) == Some(Reap::Fell) && t.solid > 0.0).map(|(n, t)| (cx, cz, n, t)) }).expect("a tree");
+    let eye = tree.pos + vec3(1.5, 1.5, 0.0); for _ in 0..4000 { l.tick(eye); if l.grown_at(eye, vec3(-1.0, -0.3, 0.0), 2.6).is_some() { break; } }
+    let (_, g) = l.grown_at(eye, vec3(-1.0, -0.3, 0.0), 2.6).expect("the tree is under the hand"); assert_eq!((g.kind, g.pos), (tree.kind, tree.pos)); assert!(l.grown_at(eye, vec3(1.0, 0.3, 0.0), 2.6).is_none_or(|o| o.1.id != g.id), "not behind the back");
+    let post = |l: &Land| l.posts(tree.pos, 0.3).iter().any(|q| q.0.distance(tree.pos) < 0.01); assert!(post(&l) && !l.gone(cx, cz, n));
+    let was = l.crop; l.reap(g.id, 100.0); assert!(l.gone(cx, cz, n) && !post(&l) && l.crop != was && l.cropped(was) == Some(vec![(cx, cz)]));
+    assert!(l.grown_at(eye, vec3(-1.0, -0.3, 0.0), 2.6).is_none_or(|o| o.1.id != g.id), "felled, it is not there to fell");
+    // Kept in a save; back when its time comes.
+    let mut again = land(7, SeaId::Isles); again.reap_all(l.reaped()); assert!(again.gone(cx, cz, n)); assert!(again.cropped(0).is_some_and(|c| c == vec![(cx, cz)]));
+    l.regrow(99.0); assert!(l.gone(cx, cz, n)); let was = l.crop; l.regrow(100.5); assert!(!l.gone(cx, cz, n) && post(&l) && l.cropped(was) == Some(vec![(cx, cz)]) && l.reaped().is_empty());
+    assert_eq!(l.cropped(l.crop), Some(vec![])); for k in 0..300 { l.reap(k, 1e9); } assert_eq!(l.cropped(was), None, "too long ago to say");
+    // Every kind that can be worked has a name, and nothing else is offered.
+    for k in Scatter::ALL { assert_eq!(reap_of(*k).is_some(), grown_name(*k) != "growth", "{k:?}"); }
+}
+#[test]
+fn the_hand_fells_and_the_body_stays_dry() {
+    use crate::{game::{Game, Target}, input::{Difficulty, Input, NewWorld}};
+    let mut g = Game::new(NewWorld { seed: "land".into(), sea: SeaId::Isles, difficulty: Difficulty::Medium, name: "L".into(), look: 0, site: 0 });
+    // Down a pit ashore, under the sea's level: on their feet, dry, breathing.
+    let p = inland(&g.land, 21); let feet = dig_down(&mut g.land, p, 10); assert!(feet.y < -1.5); g.body.pos = feet + Vec3::Y * 0.05; g.body.vel = Vec3::ZERO;
+    let still = Input::default(); for _ in 0..90 { g.tick(1.0 / 30.0, &still); }
+    assert!(!g.body.wet && !g.body.under && g.body.mode == crate::body::Mode::Foot && (g.body.pos.y - feet.y).abs() < 0.3 && g.body.pos.y < -1.5, "{:?} wet {} under {} at {}", g.body.mode, g.body.wet, g.body.under, g.body.pos);
+    assert!(!g.solid().wet(g.body.eye()) && g.solid().wet(vec3(g.home().x + 30.0, -1.0, g.home().z)) || g.land.height(g.home().x + 30.0, g.home().z) > -1.0);
+    // A tree, with no tool: the prompt names it and what it wants. With a knife it comes down for wood, and is gone from the land.
+    let tree = { let l = &g.land; points(l, 600, 12).into_iter().filter(|p| p.y > 2.0).find_map(|p| l.scatter(chunk_of(p.x), chunk_of(p.z)).into_iter().find(|t| matches!(t.kind, Scatter::PalmTree | Scatter::Broadleaf) && t.solid > 0.0 && l.height(t.pos.x + 1.2, t.pos.z) > 0.5 && (l.height(t.pos.x + 1.2, t.pos.z) - t.pos.y).abs() < 0.6)).expect("a tree") };
+    let stand = vec3(tree.pos.x + 1.2, g.land.height(tree.pos.x + 1.2, tree.pos.z) + 0.02, tree.pos.z); g.body.pos = stand; g.body.vel = Vec3::ZERO; g.body.tool = Tool::Hand; g.at = -1;
+    let look = |g: &Game| { let d = tree.pos + Vec3::Y * 1.2 - g.body.eye(); Input { yaw: d.z.atan2(d.x), pitch: (d.y / d.length()).asin(), ..Input::default() } };
+    for _ in 0..600 { let i = look(&g); g.tick(1.0 / 30.0, &i); if matches!(g.target, Some(Target::Growth(_))) { break; } }
+    let Some(Target::Growth(t)) = g.target.clone() else { panic!("the hand is on {:?}, at {} by {}", g.target, g.body.pos, tree.pos) }; assert_eq!(t.kind, tree.kind);
+    let hud = g.hud(); let pr = hud.prompts.first().expect("a prompt"); assert!(pr.text.contains("Fell the") && pr.no.contains("axe"), "{} / {}", pr.text, pr.no);
+    let wood = g.body.bag.get(Item::Wood); for _ in 0..60 { let i = Input { main: true, ..look(&g) }; g.tick(1.0 / 30.0, &i); } assert_eq!(g.body.bag.get(Item::Wood), wood, "bare hands fell nothing");
+    g.progress.learned.push("knife".into()); g.events.clear();
+    for _ in 0..900 { let i = Input { main: true, ..look(&g) }; g.tick(1.0 / 30.0, &i); if g.body.bag.get(Item::Wood) > wood { break; } }
+    assert!(g.body.bag.get(Item::Wood) >= wood + 2, "wood from the tree: {}", g.body.bag.get(Item::Wood)); assert!(g.events.iter().any(|e| matches!(e, Event::Sound(Cue::Crack, ..))) && g.events.iter().any(|e| matches!(e, Event::Burst(..))));
+    let i = look(&g); g.tick(1.0 / 30.0, &i);
+    assert!(!matches!(&g.target, Some(Target::Growth(o)) if o.id == t.id) && g.land.posts(tree.pos, 0.3).iter().all(|q| q.0.distance(tree.pos) > 0.01));
+    // Saved and loaded: the pit is still dry and the tree still down.
+    let s: crate::game::Save = serde_json::from_str(&serde_json::to_string(&g.save()).unwrap()).unwrap(); let again = Game::load(s);
+    assert_eq!(again.land.digs, g.land.digs); assert!(!again.land.sea_at(feet + Vec3::Y * 0.9) && again.land.posts(tree.pos, 0.3).iter().all(|q| q.0.distance(tree.pos) > 0.01) && again.land.reaped().len() == 1);
+}
+#[test]
+fn a_pit_across_a_border_has_no_crack() {
+    // The ramp runs back over the edge of one chunk into the next: both draw it, and nothing can be seen through between them.
+    let mut l = land(7, SeaId::Isles); let p = inland_by(&l, 40, |p| { let m = p.x.rem_euclid(CHUNK); m > 1.5 && m < 4.0 && p.z.rem_euclid(CHUNK) > 8.0 && p.z.rem_euclid(CHUNK) < 56.0 }); let feet = dig_down(&mut l, p, 9);
+    let d = *l.digs.last().unwrap(); assert!(d.way[0] < -0.9 && chunk_of(feet.x - d.long) < chunk_of(feet.x), "{d:?}");
+    for lod in 0..2u8 {
+        let side = CHUNK * (1 << lod) as f32; let mut seen = HashMap::new(); let mut worst = 0.0f32;
+        for k in 0..((d.long + 3.0) / 0.25) as i32 { for e in [-0.6, 0.0, 0.6] {
+            let q = vec3(d.at[0] - k as f32 * 0.25 + 1.0, 0.0, d.at[2] + e); let c = ((q.x / side).floor() as i32, (q.z / side).floor() as i32); let m = seen.entry(c).or_insert_with(|| { let m = l.mesh(lod, c.0, c.1); sound_mesh(&m, "pit over a border"); m });
+            let h = strike(m, q.with_y(40.0), Vec3::NEG_Y); let want = l.height(q.x, q.z); let Some(first) = h.first() else { panic!("lod {lod}: a ray down at {q} meets nothing") };
+            // Near to, the mesh is the pit. Further off (2 m squares) a pit this narrow may be drawn shut, but never open to under the ground.
+            let off = 40.0 - first.0 - want; worst = worst.max(off.abs()); assert!(first.1 && off > -0.6 && (lod > 0 || off < 0.6), "lod {lod} at {q}: the mesh is at {} and the ground at {want}", 40.0 - first.0);
+        } }
+        assert!(seen.len() >= 2); println!("lod {lod}: the mesh is within {worst:.2} m of the ground along the ramp");
+    }
+}
+#[test]
+#[ignore]
+fn dug_views() {
+    let mut l = land(7, SeaId::Isles); let p = inland(&l, 21); let feet = dig_down(&mut l, p, 10); let d = *l.digs.last().unwrap(); let w = vec3(d.way[0], 0.0, d.way[1]); let side = vec3(-w.z, 0.0, w.x);
+    shot(&l, "pit_over", p + w * 3.0 + side * 9.0 + Vec3::Y * 7.0, feet + w * 3.0, true);
+    shot(&l, "pit_along", p + w * 14.0 + Vec3::Y * 4.0, feet + Vec3::Y, true);
+    shot(&l, "pit_in", feet + Vec3::Y * 1.6, feet + w * 6.0 + Vec3::Y * 4.5, true);
+    shot(&l, "pit_down", p + Vec3::Y * 12.0 + w * 3.0 + side * 0.5, feet + w * 3.0, false);
+    // Two more pits beside it at an angle, and a gallery off the floor.
+    let mut r = Rng::new(4); let q = p + side * 3.0 + w * 1.0; for k in 0..4 { let f = vec3(q.x, l.floor_under(q + Vec3::Y * 2.0, 30.0).unwrap(), q.z); l.dig_from(f, Vec3::Y, f + side * 0.8 + w * 0.5, -side, 0, &mut r).unwrap(); let _ = k; }
+    let mut at = feet; for _ in 0..5 { let eye = at + Vec3::Y * 1.6; let dir = -side; if let Some((t, n)) = l.raycast(eye, dir, 4.0) { if n.y < 0.5 { let _ = l.dig_from(eye + dir * t, n, at, dir, 1, &mut r); } } at = walk(&l, at, Vec2::new(dir.x, dir.z), 1.0); }
+    shot(&l, "pits_over", p + w * 3.0 + side * 10.0 + Vec3::Y * 9.0, feet + w * 2.0, true);
+    shot(&l, "gallery_in", feet + Vec3::Y * 1.6 + side * 0.5, at + Vec3::Y * 1.2, false);
 }

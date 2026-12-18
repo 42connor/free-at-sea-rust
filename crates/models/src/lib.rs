@@ -16,6 +16,10 @@ pub mod life;
 pub mod myth;
 pub mod flora;
 pub mod people;
+pub mod arms;
+pub mod works;
+pub mod magic;
+pub mod boss;
 
 /// What a model is of. `u8`s count variants (styles, marks, pieces): a lookup for a variant that was not made gives variant 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -42,6 +46,14 @@ pub enum Name {
     /// A piece of a person: see `people::pose`.
     Body(u8),
     Fire, Sapling, CoralFrag, Marker,
+    /// (COMBAT) A shot along +x about its middle: 0 an arrow, 1 a bolt.
+    Shot(u8),
+    /// (ENCHANT) A buried chest, its lid, a book, the ring of a spell, the signs over a chest: numbered in `magic`.
+    Magic(u8),
+    /// (ANIMALS) A piece of a land animal: 0 one leg, hung from its top at the origin; 1 its other shape. See `life::limbs`.
+    Beast(Species, u8),
+    /// (BOSSES) A piece of a boss, as `fas_core::boss::pose` numbers them; the ring (0) and disc (1) that show where a blow will fall; the sign at a lair.
+    Boss(fas_core::boss::BossId, u8), BossMark(u8), BossSign(fas_core::boss::BossId),
 }
 /// A piece that moves against what it belongs to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,12 +62,22 @@ pub enum Moves { /// Turns about its own x by the propeller's phase.
     Rudder, /// Turns about y by the boom.
     Boom, /// Turns about z by the pitch asked.
     Elevator, /// Rotor about y.
-    Rotor }
+    Rotor,
+    /// (VEHICLES) A wheel, a tiller or a pair of bars in the hand: turns about this axis through its pivot by the helm, so many radians hard over.
+    Wheel(Vec3, f32),
+    /// (VEHICLES) A throttle lever: about this axis by the throttle, so many radians flat out.
+    Throttle(Vec3, f32),
+    /// (VEHICLES) A stick or a lever for climb and dive: about this axis by what is asked, so many radians.
+    Stick(Vec3, f32),
+    /// (VEHICLES) A road wheel (0 front right, 1 front left, 2 rear right, 3 rear left): up and down on its spring, turned by the helm if it is a front one, and rolling about z.
+    Road(u8),
+    /// (VEHICLES) A burner's flame, standing up from its pivot: as tall as the burner is open, and not drawn when it is shut.
+    Flame }
 #[derive(Clone, Copy, Debug)]
 pub struct Piece { pub n: u8, pub pivot: Vec3, pub moves: Moves }
 
-const MAKERS: [fn(&mut Library); PARTS] = [kit::add, props::add, finds::add, craft::add, life::add, myth::add, flora::add, people::add];
-pub const PARTS: usize = 8;
+const MAKERS: [fn(&mut Library); PARTS] = [kit::add, props::add, finds::add, craft::add, life::add, myth::add, flora::add, people::add, arms::add, works::add, magic::add, boss::add];
+pub const PARTS: usize = 12;
 
 #[derive(Default)]
 pub struct Library { pub models: Vec<Model>, names: HashMap<Name, ModelId> }

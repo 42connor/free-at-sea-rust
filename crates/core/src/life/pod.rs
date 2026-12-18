@@ -188,7 +188,7 @@ impl Life {
     }
     /// A whale passing: under way deep down, up for a few blows, its flukes or a breach, and on. The sperm whale lies and sounds.
     pub(super) fn whales(&mut self, c: &Ctx, ev: &mut Events) {
-        if self.many[Species::Humpback.n()] + self.many[Species::SpermWhale.n()] == 0 { return; }
+        if self.many[Species::Humpback.n()] + self.many[Species::SpermWhale.n()] + self.many[Species::BlueWhale.n()] == 0 { return; }
         for i in 0..self.animals.len() {
             let k = kind(self.animals[i].species);
             if k.way != Way::Whale { continue; }
@@ -219,7 +219,7 @@ impl Life {
                     if last { let s = ((u - 0.18) / 0.4).clamp(0.0, 1.0); roll = 1.1 * smoothstep(0.0, 0.3, s) * (1.0 - smoothstep(0.62, 0.95, u)); }
                     if !last && u > 0.3 && g.until < n + 1.0 { g.until = n + 1.0; blow(at, &g, ev); }
                     if last && u > 0.46 && g.until < 9.0 { g.until = 9.0; let p = at.with_y(c.sea(at.x, at.z)); ev.push(Event::Splash(p, 1.0)); ev.push(Event::Burst(p, SPRAY, 90)); ev.push(Event::Sound(Cue::Breach, Some(p), loud)); if dist < 60.0 { ev.push(Event::Shake(0.35 * loud)); } }
-                    if !last && n >= 2.0 && part(mix((g.seed * 1e6) as u64, g.count as u64)) < 0.45 && bed < -20.0 { g.act = 2; g.since = self.time; g.until = 0.0; (y, pitch) = (DEEP, 0.0); }
+                    if !last && n >= 2.0 && g.sp != Species::BlueWhale && part(mix((g.seed * 1e6) as u64, g.count as u64)) < 0.45 && bed < -20.0 { g.act = 2; g.since = self.time; g.until = 0.0; (y, pitch) = (DEEP, 0.0); }
                     else if t >= if last { 10.0 } else { 30.0 } { g.act = 0; g.since = self.time; (y, pitch) = (DEEP, 0.0); }
                 }
                 3 => {

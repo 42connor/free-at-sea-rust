@@ -58,7 +58,7 @@ pub fn skiff(k: &mut K) {
         if k.d < 1 { k.pipe(&l.run(0.0, 0.93, k.n(22), |l, u| l.chine(u) + Vec3::Y * 0.02, 0.0), 0.022, 4, blue.tone(0.65)); }
     });
     // The console: a moulded box with a raked face and dash, waist high.
-    let (bx0, bx1, dash) = (-0.22, 0.50, 1.20);
+    let (bx0, bx1) = (-0.22, 0.50);
     k.put(glam::Mat4::IDENTITY, |k| {
         let side = [vec2(bx0 + 0.06, 0.12), vec2(bx1, 0.12), vec2(bx1 - 0.10, 1.10), vec2(bx1 - 0.16, 1.20), vec2(bx0 + 0.24, 1.22), vec2(bx0 - 0.02, 1.06), vec2(bx0 + 0.03, 0.86)];
         k.cutout(&side, 0.62, she(0xe4e3dc));
@@ -69,7 +69,6 @@ pub fn skiff(k: &mut K) {
     k.tilt(vec3(bx0 + 0.11, 1.14, 0.0) + face * 0.004, dq, vec3(0.28, 0.012, 0.56), 0.0, mat(0x343b46));
     for z in [-0.20, 0.20] { k.dial(vec3(bx0 + 0.14, 1.158, z) + face * 0.012, face, 0.048, mat(0xf2ecd8), met(CHROME)); }
     k.tilt(vec3(bx0 + 0.20, 1.195, 0.0) + face * 0.008, dq, vec3(0.07, 0.014, 0.15), 0.0, Ink::new(0x2f6f68, Mat::Lamp));
-    k.wheel(vec3(bx0 - 0.075, dash - 0.03, 0.0), vec3(-0.83, 0.56, 0.0), 0.18, mat(0x23262b), met(CHROME), 3);
     // Throttle at the console's starboard side; a low screen, looked over, in its frame; a grab rail.
     k.bar(vec3(0.0, 1.10, 0.33), vec3(0.05, 1.28, 0.34), 0.012, 0.01, met(CHROME)); k.ball(vec3(0.05, 1.29, 0.34), Vec3::splat(0.026), mat(0x23262b));
     let (a, b) = (vec3(0.40, 1.20, 0.29), vec3(0.27, 1.42, 0.27)); let m = vec3(1.0, 1.0, -1.0);
@@ -177,7 +176,7 @@ pub fn tug(k: &mut K) {
     k.both(|k| for p in [vec3(-1.42, 0.0, 0.55), vec3(-1.42, 0.0, 1.88), vec3(-0.1, 0.0, 1.90), vec3(1.2, 0.0, 1.92), vec3(2.4, 0.0, 1.86), vec3(3.5, 0.0, 1.80), vec3(3.78, 0.0, 1.45), vec3(3.78, 0.0, 0.5)] { k.bar(p.with_y(4.77), p.with_y(rail), 0.024, 0.022, white); });
     // A canvas dodger laced to the rail forward, below the eye.
     k.sheet(vec3(3.79, 4.86, -1.4), vec3(3.79, 5.66, -1.4), vec3(3.79, 5.66, 1.4), vec3(3.79, 4.86, 1.4), Ink::new(0xb82a1f, Mat::Cloth).tone(0.9));
-    k.drum(vec3(2.66, 4.78, 0.0), 0.13, 0.08, 12, mat(DARK)); k.bar(vec3(2.66, 4.85, 0.0), vec3(2.66, 5.80, 0.0), 0.095, 0.075, she(0x7a4a24)); k.ships_wheel(vec3(2.40, 5.78, 0.0), vec3(-0.98, 0.2, 0.0).normalize(), 0.28, she(0x8a5429), met(BRASS));
+    k.drum(vec3(2.66, 4.78, 0.0), 0.13, 0.08, 12, mat(DARK)); k.bar(vec3(2.66, 4.85, 0.0), vec3(2.66, 5.80, 0.0), 0.095, 0.075, she(0x7a4a24));
     k.drum(vec3(2.74, 5.78, 0.0), 0.12, 0.09, 14, met(BRASS)); k.ball(vec3(2.74, 5.86, 0.0), vec3(0.10, 0.07, 0.10), she(0x24333d));
     k.drum(vec3(2.60, 4.78, 0.62), 0.07, 0.86, 10, met(BRASS)); k.put(glam::Mat4::from_translation(vec3(2.60, 5.72, 0.62)), |k| { k.ring(Vec3::ZERO, Vec3::Z, 0.12, 0.03, 14, 6, met(BRASS)); k.disc(vec3(0.0, 0.0, 0.01), Vec3::Z, 0.12, 14, mat(WHITE)); k.disc(vec3(0.0, 0.0, -0.01), -Vec3::Z, 0.12, 14, mat(WHITE)); k.bar(Vec3::ZERO, vec3(-0.12, 0.17, 0.0), 0.014, 0.014, met(BRASS)); k.ball(vec3(-0.125, 0.18, 0.0), Vec3::splat(0.03), mat(DARK)); });
     // The ladder up the back of the house.
@@ -298,7 +297,7 @@ pub fn jetski(k: &mut K) {
     Skin::grid(&rows, false, 50.0).cap(&rows[0], false).lay(k, |p, n| if n.y > 0.8 && p.z.abs() < sw(p.x) * 0.72 { mat(0xe8776a) } else { black }); for x in [-0.8f32] { k.bx(vec3(x, seat(x) - 0.004, 0.0), vec3(0.02, 0.012, 0.30), 0.0, black); }
     // The column leaning back to the rider, the bars with their grips, the little screen and dial, a mirror a side.
     let (foot, top) = (vec3(0.36, 0.86, 0.0), vec3(0.13, 1.30, 0.0)); k.bar(foot, top, 0.085, 0.055, black); k.ring(foot + vec3(0.0, 0.01, 0.0), vec3(-0.46, 0.89, 0.0), 0.10, 0.025, 12, 6, black); k.bx(top + vec3(0.02, 0.02, 0.0), vec3(0.15, 0.07, 0.22), 0.025, navy);
-    k.both(|k| { k.pipe(&[top + vec3(0.02, 0.01, 0.0), top + vec3(0.02, 0.03, 0.16), top + vec3(-0.03, 0.0, 0.37)], 0.015, 7, black); k.bar(top + vec3(-0.005, 0.015, 0.24), top + vec3(-0.033, -0.002, 0.385), 0.022, 0.022, mat(0xe8776a)); k.pipe(&[top + vec3(0.06, 0.03, 0.2), top + vec3(0.09, 0.02, 0.28), top + vec3(0.05, 0.01, 0.37)], 0.007, 5, met(CHROME)); k.pipe(&[vec3(0.62, 0.95, 0.20), vec3(0.60, 1.03, 0.34)], 0.012, 5, black); k.tilt(vec3(0.60, 1.05, 0.38), Quat::from_rotation_y(0.12), vec3(0.05, 0.08, 0.15), 0.02, sea.tone(0.8)); k.tilt(vec3(0.572, 1.05, 0.378), Quat::from_rotation_y(0.12), vec3(0.006, 0.06, 0.125), 0.0, met(0xdfe6ea)); });
+    k.both(|k| { k.pipe(&[vec3(0.62, 0.95, 0.20), vec3(0.60, 1.03, 0.34)], 0.012, 5, black); k.tilt(vec3(0.60, 1.05, 0.38), Quat::from_rotation_y(0.12), vec3(0.05, 0.08, 0.15), 0.02, sea.tone(0.8)); k.tilt(vec3(0.572, 1.05, 0.378), Quat::from_rotation_y(0.12), vec3(0.006, 0.06, 0.125), 0.0, met(0xdfe6ea)); });
     k.tilt(vec3(0.46, 1.00, 0.0), Quat::from_rotation_z(0.85), vec3(0.02, 0.16, 0.24), 0.01, black); k.tilt(vec3(0.447, 1.005, 0.0), Quat::from_rotation_z(0.85), vec3(0.01, 0.10, 0.17), 0.0, Ink::new(0x3f8f94, Mat::Lamp)); k.dial(top + vec3(-0.055, 0.045, 0.0), vec3(-0.5, 0.86, 0.0), 0.028, mat(WHITE), met(CHROME));
     let (a, b) = (vec3(0.70, 0.95, 0.20), vec3(0.54, 1.12, 0.13)); let mm = vec3(1.0, 1.0, -1.0); k.sheet(a, a * mm, b * mm, b, glass()); k.pipe(&[a, b, b * mm, a * mm], 0.009, 5, black);
     // Grab handle, boarding step, tow eye.
@@ -341,7 +340,7 @@ pub fn speedboat(k: &mut K) {
     k.cutout_at(0.0, &[vec2(0.48, SPEED_SOLE), vec2(1.16, SPEED_SOLE), vec2(1.20, 1.00), vec2(0.62, 0.995), vec2(0.40, 0.88), vec2(0.40, 0.74)], 2.44, navy); k.bx(vec3(0.92, 1.0, 0.0), vec3(0.62, 0.035, 2.46), 0.012, mahogany);
     k.cutout_at(0.55, &[vec2(0.40, 0.86), vec2(0.74, 1.0), vec2(0.68, 1.075), vec2(0.50, 1.08), vec2(0.36, 0.95)], 0.52, mat(0x1c2230));
     let f = vec3(-0.68, 0.73, 0.0); for (z, r) in [(0.42, 0.055), (0.55, 0.04), (0.68, 0.055)] { k.dial(vec3(0.425, 1.022, z) + f * 0.008, f, r, mat(0xf2ecd8), chrome); } k.dial(vec3(0.50, 0.95, -0.2), vec3(-0.6, 0.8, 0.0), 0.04, mat(0xf2ecd8), chrome);
-    k.wheel(vec3(0.20, 1.02, 0.55), vec3(-0.88, 0.47, 0.0), 0.175, mat(0x1d1f24), chrome, 3); k.bar(vec3(0.35, 0.86, 0.95), vec3(0.28, 1.06, 0.95), 0.014, 0.012, chrome); k.ball(vec3(0.28, 1.07, 0.95), Vec3::splat(0.028), mat(0x1d1f24));
+    
     let sc = [vec3(1.18, 1.0, 0.0), vec3(1.04, 1.0, 0.80), vec3(0.62, 0.97, 1.20)]; let up = [vec3(0.78, 1.36, 0.0), vec3(0.68, 1.35, 0.72), vec3(0.28, 1.24, 1.13)]; let m = vec3(1.0, 1.0, -1.0); // Its rail is under the eye, so the sea is seen over it and the bow through it.
     for q in [Vec3::ONE, m] { for n in 0..2 { k.sheet(sc[n] * q, sc[n + 1] * q, up[n + 1] * q, up[n] * q, glass()); } k.pipe(&[up[0] * q, up[1] * q, up[2] * q, sc[2] * q], 0.014, 6, chrome); k.bar(sc[1] * q, up[1] * q, 0.011, 0.011, chrome); k.pipe(&[sc[0] * q, sc[1] * q, sc[2] * q], 0.014, 5, chrome); }
     // Two bucket seats, the bench aft, the sun-pad over the well.
@@ -381,7 +380,7 @@ pub fn sub(k: &mut K) {
     // In it: the floor plate, two seats, the stick on the pilot's armrest, a low panel with a screen and dials.
     let floor = 0.13; k.drum(vec3(sx, floor - 0.05, 0.0), 0.63, 0.05, 20, mat(0x4a5159)); let seat = 0.575;
     for z in [0.27, -0.27] { k.seat(vec3(1.02, seat, z), mat(0x39424f), dark); k.bar(vec3(1.02, floor, z), vec3(1.02, seat - 0.12, z), 0.05, 0.05, dark); }
-    for s in SIDES { k.bx(vec3(1.06, 0.70, s * 0.53), vec3(0.40, 0.05, 0.08), 0.015, mat(0x39424f)); k.bar(vec3(1.0, 0.3, s * 0.53), vec3(1.0, 0.69, s * 0.53), 0.02, 0.02, dark); } k.bar(vec3(1.20, 0.72, 0.53), vec3(1.22, 0.85, 0.53), 0.014, 0.012, steel); k.ball(vec3(1.222, 0.87, 0.53), vec3(0.024, 0.034, 0.024), mat(0xc9302a));
+    for s in SIDES { k.bx(vec3(1.06, 0.70, s * 0.53), vec3(0.40, 0.05, 0.08), 0.015, mat(0x39424f)); k.bar(vec3(1.0, 0.3, s * 0.53), vec3(1.0, 0.69, s * 0.53), 0.02, 0.02, dark); }
     let pn = vec3(-0.62, 0.785, 0.0); let pq = Quat::from_rotation_arc(Vec3::Y, pn); k.bar(vec3(1.62, floor, 0.0), vec3(1.70, 0.42, 0.0), 0.05, 0.045, dark); k.tilt(vec3(1.72, 0.50, 0.0), pq, vec3(0.34, 0.07, 0.72), 0.02, mat(0x262a31)); let on = |u: f32, z: f32| vec3(1.72, 0.50, z) + pq * vec3(u, 0.038, 0.0);
     k.tilt(on(0.03, 0.0), pq, vec3(0.20, 0.008, 0.30), 0.0, Ink::new(0x2f7f8c, Mat::Lamp)); for z in [-0.26, 0.26] { k.dial(on(0.04, z), pn, 0.06, mat(0xf2ecd8), met(BRASS)); } for (n, z) in [-0.28, -0.22, 0.22, 0.28].into_iter().enumerate() { k.ball(on(-0.11, z), Vec3::splat(0.014), Ink::new(if n % 2 == 0 { 0x4bd38a } else { 0xe0332a }, Mat::Glow)); }
     // The walk along her back, the hatch and its rail, the mast and lamp.

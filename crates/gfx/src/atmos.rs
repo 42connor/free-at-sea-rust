@@ -11,6 +11,7 @@ use fas_draw::{Frame, Puff};
 use glam::{Vec2, Vec3, Vec4, vec2};
 use wgpu::util::DeviceExt;
 mod bake;
+mod flow;
 
 /// What GFX makes and SEA-SKY draws with. Colour targets are `hdr` (Rgba16Float, or Rg11b10Ufloat where it can be drawn to), depth Depth32Float reversed-z (clear 0, GreaterEqual), `samples` MSAA samples.
 pub struct Ctx<'a> { pub device: &'a wgpu::Device, pub queue: &'a wgpu::Queue, /// Group 0, as common.wgsl declares it.
@@ -28,7 +29,7 @@ const PARTICLE: &str = include_str!("shaders/particle.wgsl");
 /// Must match atmos_extra.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct Extra { drift: Vec4, rain: Vec4, snow: Vec4, bolt: Vec4, meteor: Vec4, trail: Vec4, sea: Vec4 }
+struct Extra { drift: Vec4, rain: Vec4, snow: Vec4, bolt: Vec4, meteor: Vec4, trail: Vec4, sea: Vec4, phase: Vec4, more: [Vec4; 4], lay: [Vec4; 6], lace: Vec4, flow: Vec4, eyew: Vec4, glow: Vec4 }
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Point { at: Vec4, color: Vec4, way: Vec4 }
@@ -50,7 +51,7 @@ pub struct Atmos {
     // The frame's own.
     list: Vec<Point>, order: Vec<(f32, u32)>, sectors: u32, falling: u32, at_lip: bool, now: Extra, aspect: f32,
     // What goes on from frame to frame.
-    was_flash: f32, wet: f32, bow: f32, meteor: Option<Meteor>, due: f32, seed: u32,
+    was_flash: f32, wet: f32, bow: f32, meteor: Option<Meteor>, due: f32, seed: u32, flow: flow::Flow,
 }
 struct Meteor { from: Vec3, to: Vec3, at: f32, seconds: f32, bright: f32 }
 
@@ -137,7 +138,7 @@ impl Atmos {
             group, behind_layout, behind: None, extra, sky, sea, lip, puffs, fall, rings, index, points: point_buffer(d, room), room,
             list: Vec::new(), order: Vec::new(), sectors: u32::MAX, falling: 0, at_lip: false, aspect: 16.0 / 9.0,
             now: Extra { drift: Vec4::new(0.137, 0.291, 0.713, 0.183), ..Default::default() },
-            was_flash: 0.0, wet: 0.0, bow: 0.0, meteor: None, due: 12.0, seed: 0x5ea5_1de5,
+            was_flash: 0.0, wet: 0.0, bow: 0.0, meteor: None, due: 12.0, seed: 0x5ea5_1de5, flow: flow::Flow::default(),
         }
     }
     /// The tiling noise texture of group 0 binding 3 (256², rgba8unorm, with mips), made once on the CPU.
@@ -164,8 +165,9 @@ impl Atmos {
         let way = if blow > 0.01 { wind / blow } else { Vec2::X };
         let calm = finite(f.sea.calm, 1.0).max(0.0);
         let x = &mut self.now;
-        // Blown on frame by frame, so a change of wind never makes the sky jump. Clouds have far to go: hurried some.
-        let low = wind * dt * 2.5 / 9000.0;
+        // Blown on frame by frame, so a change of wind never makes the sky jump. Clouds have far to go: hurried some, but
+        // their shadows cross the sea at this speed too, and are not to race over it.
+        let low = wind * dt * 1.5 / 9000.0;
         x.drift = (x.drift - Vec4::new(low.x, low.y, low.x * 0.35, low.y * 0.35)).rem_euclid(Vec4::splat(1000.0));
         // The boxes the drops live in (14, 40 and 24 m wide, 12, 26 and 18 high; snow's smaller) all go a whole number of times into these.
         let wrap = |v: Vec4| Vec4::new(v.x.rem_euclid(6720.0), v.y.rem_euclid(6552.0), v.z.rem_euclid(6720.0), v.w);
@@ -175,6 +177,15 @@ impl Atmos {
         x.snow.w = if f.sky.snow > 0.0 { (f.sky.snow / f.sky.snow.max(f.sky.rain)).clamp(0.0, 1.0) } else { 0.0 };
         let caps = (smooth(5.0, 19.0, blow) * smooth(0.2, 1.2, calm)).max(smooth(1.5, 4.0, calm) * 0.8);
         x.sea = Vec4::new((0.22 + 0.38 * calm.min(2.5).sqrt() + 0.045 * blow).min(1.9), caps, way.x, way.y);
+        // Every moving layer, summed exactly and wrapped.
+        let on = self.flow.step(f.camera.eye, f.time as f64, dt as f64, wind);
+        (x.phase, x.more, x.lay, x.lace, x.flow, x.eyew) = (on.phase, on.more, on.lay, on.lace, on.drift, on.eyew);
+        // The sea's own light: the glowing sea's by night, and a little in any sea when no moon is on it.
+        let night = finite(f.sky.night, 0.0).clamp(0.0, 1.0);
+        let moon = finite(f.sky.sun.dot(Vec3::new(0.2126, 0.7152, 0.0722)), 0.0) * smooth(0.0, 0.12, finite(f.sky.sun_dir.y, 0.0));
+        let dark = smooth(0.55, 0.95, night) * (1.0 - smooth(0.004, 0.05, moon));
+        let glow = finite(f.sea.glow, 0.0).clamp(0.0, 3.0);
+        x.glow = Vec4::new(glow.max(0.10 * smooth(0.55, 0.95, night) + 0.22 * dark), (glow - 0.3).max(0.0) + 0.35 * dark, 0.0, 0.0);
 
         // Lightning: each stroke has its own shape and quarter of the sky.
         let flash = finite(f.sky.flash, 0.0);
@@ -340,7 +351,7 @@ mod tests {
         let none = fas_draw::DrawList::default();
         f(&Frame { time: 0.0, dt: 0.016, camera: fas_draw::Camera { eye: Vec3::Y, yaw, pitch, roll: 0.0, fov: 1.0, near: 0.1 },
             sky: fas_draw::Sky { zenith: Vec3::ONE, horizon: Vec3::ONE, sun: Vec3::ONE, sun_dir: Vec3::Y, night: 0.0, overcast: 0.0, rain: 0.0, snow: 0.0, mist: 0.0, flash: 0.0, wind: Vec2::X, aurora: 0.0 },
-            sea: fas_draw::Sea { deep: Vec3::ONE, calm: 1.0, murk: 1.0, glow: 0.0 }, draws: &none, hand: &none, set_roots: &[], lights: &[], wakes: &[], ripples: &[], particles: &[], dry: &[], uploads: Vec::new(), scope: 0.0, hurt: 0.0, dark: 0.0 });
+            sea: fas_draw::Sea { deep: Vec3::ONE, calm: 1.0, murk: 1.0, glow: 0.0 }, draws: &none, hand: &none, set_roots: &[], lights: &[], wakes: &[], ripples: &[], particles: &[], dry: &[], holes: &[], uploads: Vec::new(), scope: 0.0, hurt: 0.0, dark: 0.0 });
     }
     #[test]
     fn all_the_sea_in_view_is_drawn() {
@@ -373,9 +384,29 @@ mod tests {
             assert!((b - a).cross(c - a).y >= 0.0);
         }
     }
+    /// Needs a GPU. Says where a shader of the sea's or the sky's is wrong, which wgpu's own panic does not.
+    #[test]
+    #[ignore]
+    fn the_shaders_are_sound() {
+        fn block<T>(f: impl Future<Output = T>) -> T { let mut f = std::pin::pin!(f); let mut c = std::task::Context::from_waker(std::task::Waker::noop()); loop { if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut c) { return v; } } }
+        let i = wgpu::Instance::default();
+        let a = block(i.request_adapter(&Default::default())).expect("an adapter");
+        let (d, _q) = block(a.request_device(&Default::default())).expect("a device");
+        let mut bad = 0;
+        for parts in [[SKY, DOME], [OCEAN, ""], [PARTICLE, ""]] {
+            let code = [crate::globals::COMMON, AIR, EXTRA, parts[0], parts[1]].join("\n");
+            let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
+            let m = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(code.clone().into()) });
+            for e in block(m.get_compilation_info()).messages { let l = e.location.map_or(0, |l| l.line_number as usize); println!("{}\n   > {}", e.message, code.lines().nth(l.max(1) - 1).unwrap_or("")); bad += 1; }
+            block(scope.pop());
+        }
+        assert_eq!(bad, 0);
+    }
     #[test]
     fn the_uniform_is_one_size_here_and_in_the_shader() {
         let body = EXTRA.split("struct Extra {").nth(1).and_then(|s| s.split("};").next()).expect("struct Extra");
-        assert_eq!(size_of::<Extra>(), 16 * body.matches("vec4f").count());
+        // Each line a vec4f, or so many of them.
+        let n: usize = body.lines().filter_map(|l| l.split("//").next()).map(|l| match l.split("array<vec4f,").nth(1) { Some(a) => a.split('>').next().and_then(|n| n.trim().parse().ok()).unwrap_or(0), None => l.matches("vec4f").count() }).sum();
+        assert_eq!(size_of::<Extra>(), 16 * n);
     }
 }

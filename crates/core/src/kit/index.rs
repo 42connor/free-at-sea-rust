@@ -60,8 +60,9 @@ pub fn slot_of(id: PartId, turn: u8) -> usize { match spec(id).slot { Slot::Floo
 pub fn part_slot(p: &Part) -> usize { slot_of(p.id, p.turn) }
 /// Not so far off that it can only be a broken save's.
 pub fn placed(c: IVec3) -> bool { c.min_element() > -100_000 && c.max_element() < 100_000 }
-/// Built and not walked through.
-pub fn solid(p: &Part) -> bool { p.built >= 1.0 && !p.pass }
+/// Built. Whatever is built is solid: a part marked `pass` once let a body through, so a deck laid with that on looked
+/// like any other and dropped whoever stepped on it. Nothing built is walked through now but a doorway.
+pub fn solid(p: &Part) -> bool { p.built >= 1.0 }
 fn seals(p: &Part) -> bool { solid(p) && spec(p.id).seals }
 /// How much of a storey lies under the still water, its foot `foot` over it.
 pub fn under(foot: f32) -> f32 { (-foot / RISE).clamp(0.0, 1.0) }

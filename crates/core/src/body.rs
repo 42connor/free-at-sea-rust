@@ -47,6 +47,17 @@ const DOWN: f32 = -0.42;
 /// A landing this hard (m/s) jars them, and this hard takes a life: about 4 m and 9 m.
 const JARS: f32 = 12.5;
 const BREAKS: f32 = 18.5;
+/// On hands and feet up ground too steep to walk: the share of a walk's pace, and of that when hungry; how fast it is let down again.
+pub const CREEP: f32 = 0.25;
+const FAINT: f32 = 0.7;
+const LOWER: f32 = 2.5;
+/// How far up a face's normal points where it can be stood on again, where it begins to be climbed (rise over run of `STEEP`), and where it hangs over too far to be held.
+const EASES: f32 = 0.64;
+const HOLDS: f32 = 0.581;
+const HANGS: f32 = -0.12;
+/// How much lower the eyes are on all fours, and how far they keep off the face.
+const ALL_FOURS: f32 = 0.5;
+const OFF: f32 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode { Foot, Swim, /// At the helm of a vessel (its index in the fleet).
@@ -76,6 +87,26 @@ pub struct Body {
     /// Radians that what they stand on has turned under them, ever: a view that takes up the change turns with the deck.
     #[serde(skip)] pub turned: f32,
     #[serde(skip)] go: Go, #[serde(skip)] ails: Ails,
+    /// For drawing: what the limbs are about.
+    #[serde(skip)] pub gait: Gait,
+    /// (ENCHANT) What is cast on the player, put here each step by the game: `charm.stonefoot()` is read where a fall hurts.
+    #[serde(skip)] pub charm: crate::enchant::Charm,
+    /// (CHARACTER) Told once how a steep face is climbed.
+    #[serde(skip)] told: bool,
+}
+/// What the body is doing, for whoever draws it: all eased, none of it saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gait {
+    /// Metres a second over what is stood on: ahead, and to the right.
+    pub along: f32, pub across: f32, /// And upward.
+    pub rise: f32,
+    /// Seconds off the ground (running quickly out once back on it); 1 as the feet leave in a jump and as they come down again, each running out to 0.
+    pub air: f32, pub spring: f32, pub land: f32, /// Off the ground now.
+    pub aloft: bool,
+    /// 0 upright to 1 on hands and feet on a steep face; the way into that face (a heading) and how far it leans back from upright (radians: 0 sheer).
+    pub climb: f32, pub face: f32, pub lean: f32,
+    /// 0 to 1 crouched; 0 to 1 through a haul up onto a ledge; 0 swimming along the top to 1 under it.
+    pub crouch: f32, pub haul: f32, pub deep: f32,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct FloorState { pub y: f32, pub on: crate::solid::On, pub of: u32 }
@@ -98,6 +129,8 @@ struct Go {
     /// Swimming down there rather than along the top; and come there by falling in.
     deep: bool, plunge: bool, stroke: f32, climb: Option<Climb>, push: f32, /// The way out from under a hull.
     out: Option<Vec3>,
+    /// The normal of a steep face held to on hands and feet; seconds after letting go before another is taken; what the eye has yet to make up.
+    grip: Option<Vec3>, loose: f32, lag: Vec3,
 }
 /// The ills: what is running out, in seconds.
 #[derive(Clone, Debug, Default)]
@@ -129,6 +162,13 @@ fn grade(solid: &Solid, p: Vec3) -> Vec3 {
     vec3(along(Vec3::X), 0.0, along(Vec3::Z))
 }
 /// A hull or a deck over the head of somebody in the water there: the height its underside is kept at.
+/// The ground's own face by a point: where, and its normal. Looked for from outside it, along `n`.
+fn face(solid: &Solid, at: Vec3, n: Vec3) -> Option<(Vec3, Vec3)> {
+    let from = at + n * 0.6;
+    if !from.is_finite() || solid.inside(from) { return None; }
+    let (t, m) = solid.land.raycast(from, -n, 1.3)?;
+    (t > 0.0 && m.is_finite() && m.length_squared() > 0.5).then(|| (from - n * t, m.normalize()))
+}
 fn lid(solid: &Solid, p: Vec3, level: f32) -> Option<f32> {
     let f = solid.floor(p.with_y(p.y + EYE + 3.4), 0.0, 3.6).filter(|f| f.on != On::Ground && f.on != On::Rock)?;
     let afloat = match f.on { On::Hull => true, On::Deck => solid.works.get(f.of).is_some_and(|s| !s.grounded) && (f.y - level).abs() < 1.5, _ => false };
@@ -136,9 +176,11 @@ fn lid(solid: &Solid, p: Vec3, level: f32) -> Option<f32> {
 }
 
 impl Body {
-    pub fn new(pos: Vec3) -> Self { Self { pos, vel: Vec3::ZERO, yaw: 0.0, pitch: 0.0, mode: Mode::Foot, lives: 3, breath: 24.0, fed: 100.0, warmth: 1.0, bag: Stock::default(), store: Stock::default(), armour: 0, tool: Tool::Hand, torch: 0.0, lamp: 0.0, lit: false, floor: None, fit: Fit::default(), under: false, wet: false, stride: 0.0, pace: 0.0, swing: 0.0, dip: 0.0, hurt: 0.0, turned: 0.0, go: Go::default(), ails: Ails::default() } }
+    pub fn new(pos: Vec3) -> Self { Self { pos, vel: Vec3::ZERO, yaw: 0.0, pitch: 0.0, mode: Mode::Foot, lives: 3, breath: 24.0, fed: 100.0, warmth: 1.0, bag: Stock::default(), store: Stock::default(), armour: 0, tool: Tool::Hand, torch: 0.0, lamp: 0.0, lit: false, floor: None, fit: Fit::default(), under: false, wet: false, stride: 0.0, pace: 0.0, swing: 0.0, dip: 0.0, hurt: 0.0, turned: 0.0, go: Go::default(), ails: Ails::default(), gait: Gait::default(), told: false, charm: Default::default() } }
     /// Where they see from: lower when crouched, and eased over a step taken up or down.
-    pub fn eye(&self) -> Vec3 { self.pos + Vec3::Y * (EYE - if self.mode == Mode::Foot { self.go.low + self.go.step } else { 0.0 }) }
+    pub fn eye(&self) -> Vec3 { self.pos + if self.mode == Mode::Foot { Vec3::Y * (EYE - self.go.low - self.go.step) + self.go.lag } else { Vec3::Y * EYE } }
+    /// On hands and feet on a steep face.
+    pub fn climbing(&self) -> bool { self.go.grip.is_some() }
     pub fn look(&self) -> Vec3 { look(self.yaw, self.pitch) }
     pub fn room(&self) -> u32 { self.fit.carry.saturating_sub(self.bag.total()) }
 
@@ -166,10 +208,12 @@ impl Body {
             let water = Water { t: solid.water.t - dt + h * (k + 1) as f32, calm: solid.water.calm };
             if self.go.climb.is_some() { self.climb(h, events); }
             else if matches!(self.mode, Mode::Swim | Mode::Tow) { self.swim(h, &input, solid, water, around, events); }
+            else if self.go.grip.is_some() { self.mode = Mode::Foot; self.scramble(h, &input, solid, water, events); }
             else { self.mode = Mode::Foot; self.walk(h, &input, solid, water, around, events); }
-            self.go.asked = (self.go.asked - h).max(0.0);
+            self.go.asked = (self.go.asked - h).max(0.0); self.go.loose = (self.go.loose - h).max(0.0);
         }
-        if self.go.climb.is_none() { self.look_for_a_ledge(dt, &input, solid); self.free(solid); }
+        if self.go.climb.is_none() { self.look_for_a_ledge(dt, &input, solid); if self.go.grip.is_none() { self.free(solid); } }
+        if self.go.grip.is_some() && !self.told { self.told = true; events.push(Event::News("Too steep to walk: climbing on hands and feet. Push on to go up, back to come down, jump to push off".into(), Tone::Plain)); }
         if !self.pos.is_finite() || !self.vel.is_finite() { self.pos = start; self.vel = Vec3::ZERO; self.go = Go::default(); }
 
         // Remember how what they ride lies, to go with it exactly next time.
@@ -190,12 +234,85 @@ impl Body {
         self.ails.work = input.run && input.walk.y > 0.3;
         self.keep(dt, solid, around, events);
 
-        let (low, e) = (if self.go.crouched { CROUCH } else { 0.0 }, ease(dt, 0.07));
+        let (low, e) = (if self.go.crouched { CROUCH } else if self.go.grip.is_some() { ALL_FOURS } else { 0.0 }, ease(dt, 0.07));
         self.go.low += (low - self.go.low) * e; self.go.step -= self.go.step * e;
+        let off = self.go.grip.map_or(Vec3::ZERO, |n| flat(n).normalize_or_zero() * OFF);
+        self.go.lag = if self.mode == Mode::Foot { self.go.lag + (off - self.go.lag) * ease(dt, 0.12) } else { Vec3::ZERO };
         (self.dip, self.go.dip) = settle(self.dip, self.go.dip, 13.0, dt);
         let over = self.vel - self.go.base;
         let pace = if self.mode == Mode::Foot { flat(over).length() } else { over.length() };
         self.pace += (pace - self.pace) * ease(dt, 0.06);
+        self.shows(dt, over);
+    }
+    /// What the limbs are about, for drawing.
+    fn shows(&mut self, dt: f32, over: Vec3) {
+        let f = ahead(self.yaw); let (g, e) = (&mut self.gait, ease(dt, 0.09));
+        g.along += (over.dot(f) - g.along) * e; g.across += (over.dot(vec3(-f.z, 0.0, f.x)) - g.across) * e; g.rise = over.y;
+        let up = self.mode == Mode::Foot && self.floor.is_none() && self.go.climb.is_none() && self.go.grip.is_none();
+        if up { g.air += dt; } else { if g.aloft { if g.air > 0.22 { g.land = 1.0; } g.air = g.air.min(0.24); } g.air = (g.air - dt * 1.5).max(0.0); }
+        g.aloft = up;
+        g.spring = (g.spring - dt / 0.3).max(0.0); g.land = (g.land - dt / 0.4).max(0.0);
+        g.climb += (if self.go.grip.is_some() { 1.0 } else { 0.0 } - g.climb) * ease(dt, 0.13);
+        if let Some(n) = self.go.grip { let l = flat(n).length(); if l > 1e-3 { g.face = yaw_of(-n); } g.lean += (n.y.atan2(l) - g.lean) * ease(dt, 0.15); }
+        g.crouch = (self.go.low / CROUCH).clamp(0.0, 1.0) * (1.0 - g.climb); g.haul = self.go.climb.map_or(0.0, |c| c.t); g.deep += (if self.go.deep && self.mode == Mode::Swim { 1.0 } else { 0.0 } - g.deep) * ease(dt, 0.22);
+        if !(g.along.is_finite() && g.across.is_finite() && g.rise.is_finite() && g.lean.is_finite() && g.climb.is_finite() && g.deep.is_finite()) { *g = Gait::default(); }
+    }
+    /// Takes hold of a steep face at `p`, where its normal is `n`.
+    fn hold(&mut self, p: Vec3, n: Vec3) {
+        self.go.step = (self.go.step + p.y - self.pos.y).clamp(-0.4, 0.4); self.go.lag = (self.go.lag + flat(self.pos - p)).clamp_length_max(0.8);
+        self.pos = p; self.vel = Vec3::ZERO; self.go.base = Vec3::ZERO; self.go.grip = Some(n);
+        let g = &mut self.go; (g.jumping, g.crouched, g.slid, g.grace, g.caught) = (false, false, 0.0, 0.0, 0.0);
+        self.floor = Some(FloorState { y: p.y, on: On::Ground, of: 0 });
+    }
+    fn let_go(&mut self, wait: f32) { self.go.grip = None; self.go.loose = wait; self.floor = None; }
+    /// On hands and feet on ground too steep to walk and not hanging over: slowly up it, across it, quicker down it; still, they hold on. A jump pushes off.
+    fn scramble(&mut self, h: f32, input: &Input, solid: &Solid, water: Water, events: &mut Events) {
+        let Some(n) = self.go.grip else { return };
+        let f = ahead(self.yaw); let r = vec3(-f.z, 0.0, f.x);
+        let out = flat(n).normalize_or(-f);
+        // The face is gone from under the hands (dug away), or there was never one.
+        let Some((at, _)) = face(solid, self.pos, n).filter(|(p, _)| p.distance(self.pos) < 0.3) else { self.let_go(0.2); return };
+        self.pos = at;
+        if self.go.asked > 0.0 {
+            self.go.asked = 0.0; self.let_go(0.45);
+            self.vel = out * 2.6 + Vec3::Y * LEAP * 0.85; self.pos += out * 0.05;
+            let g = &mut self.go; (g.jumping, g.held) = (true, input.up); self.gait.spring = 1.0;
+            events.push(Event::Sound(Cue::Step, Some(self.pos), 0.5)); return;
+        }
+        let up = (Vec3::Y - n * n.y).normalize_or(Vec3::Y); let across = vec3(-out.z, 0.0, out.x);
+        let want = f * input.walk.y + r * input.walk.x; let (into, side) = (-want.dot(out), want.dot(across));
+        let pace = WALK * CREEP * self.fit.walk * self.weak() * if self.fed < HUNGRY { FAINT } else { 1.0 };
+        let v = (up * into * if into < 0.0 { LOWER } else { 1.0 } + across * side) * pace;
+        self.vel = v; let d = v * h;
+        if d.length_squared() > 1e-12 {
+            match face(solid, self.pos + d, n).filter(|(p, _)| p.distance(self.pos) < 0.4) {
+                Some((p, m)) if m.y >= HANGS => {
+                    let moved = p.distance(self.pos); self.pos = p; self.floor = Some(FloorState { y: p.y, on: On::Ground, of: 0 });
+                    if m.y >= EASES && let Some(g) = solid.floor(p, 0.2, 0.3) {
+                        // Ground that can be stood on again.
+                        self.go.grip = None; self.pos.y = g.y; self.vel = g.vel; self.go.base = g.vel; self.floor = Some(g.into()); self.go.dip += 0.6; return;
+                    }
+                    self.go.grip = Some(n.lerp(m, ease(h, 0.07)).normalize_or(m));
+                    let was = self.stride; self.stride += moved / 0.42 * PI;
+                    if (was / PI).floor() != (self.stride / PI).floor() { events.push(Event::Sound(Cue::Step, Some(self.pos), 0.16)); }
+                    self.stride = self.stride.rem_euclid(TAU);
+                }
+                // It hangs over from here: no further.
+                Some(_) => self.vel = Vec3::ZERO,
+                None => {
+                    // Over the top of it, or down off the foot of it: onto whatever is there to stand on.
+                    self.vel = Vec3::ZERO;
+                    let q = self.pos + d + out * if into > 0.0 { -0.35 } else { 0.25 };
+                    if into.abs() > 0.2 && let Some(g) = solid.floor(q, 0.6, 0.6) && fits(solid, q.with_y(g.y), TALL) && (g.on != On::Ground || face(solid, q.with_y(g.y), Vec3::Y).is_none_or(|(_, m)| m.y >= HOLDS)) {
+                        self.go.step = (self.go.step + g.y - self.pos.y).clamp(-0.4, 0.4); self.go.lag = (self.go.lag + flat(self.pos - q)).clamp_length_max(0.8);
+                        self.go.grip = None; self.pos = q.with_y(g.y); self.vel = g.vel; self.go.base = g.vel; self.floor = Some(g.into()); self.go.dip += 0.6; return;
+                    }
+                }
+            }
+        }
+        // Down into the sea.
+        let level = water.height(self.pos.x, self.pos.z);
+        if level - self.pos.y > SWIMS && solid.wet(self.pos + Vec3::Y * 0.5) { self.go.grip = None; self.floor = None; self.enter(level, input, events); }
     }
     /// Asks for a jump: done now if it can be, or within a moment when the feet come down. In the water, the way out.
     pub fn jump(&mut self) { self.go.asked = BUFFER; }
@@ -264,7 +381,12 @@ impl Body {
         if let Some(on) = self.floor {
             if matches!(on.on, On::Ground | On::Rock) {
                 let up = grade(solid, self.pos); let s = up.length();
-                if s > STEEP && self.go.slid < 0.5 {
+                // A face of it: held to on hands and feet, unless they are going down it at a pace. A lip or a step in it is walked.
+                let hill = up / s.max(1e-6);
+                let held = if s > STEEP { face(solid, self.pos, vec3(-up.x, 1.0, -up.z).normalize()).filter(|(p, _)| p.distance(self.pos) < 0.4) } else { None };
+                if let Some((p, m)) = held && m.y >= HANGS && m.y < HOLDS && self.go.loose <= 0.0 && (own.dot(hill) > -1.5 || want.dot(hill) > 0.5) { self.hold(p, m); return; }
+                if held.is_some_and(|(_, m)| m.y >= HOLDS) { self.go.slid = 0.0; }
+                else if s > STEEP && self.go.slid < 0.5 {
                     // Too steep: down it goes, steered a little, and never up. Wedged there, they may stand after all.
                     sliding = true; let n = up / s;
                     own -= n * own.dot(n).max(0.0); want -= n * want.dot(n).max(0.0);
@@ -289,21 +411,36 @@ impl Body {
         self.vel.x = self.go.base.x + own.x; self.vel.z = self.go.base.z + own.z;
 
         if self.go.asked > 0.0 && self.go.grace > 0.0 {
+            self.gait.spring = 1.0;
             self.vel.y = self.go.base.y + LEAP * if wade > 0.6 { 0.8 } else { 1.0 };
             let g = &mut self.go; (g.asked, g.grace, g.jumping, g.held) = (0.0, 0.0, true, input.up);
             self.floor = None; events.push(Event::Sound(Cue::Step, Some(self.pos), 0.5));
         }
 
         let before = self.pos; let stood = self.floor; let mut falling = 0.0;
-        if stood.is_some() { self.shove(own * h, tall, solid, true); }
-        else {
+        if stood.is_some() {
+            self.shove(own * h, tall, solid, true);
+            // Stopped by a wall of the ground itself that does not hang over: onto it on hands and feet.
+            let l = want.length();
+            if l > 0.5 && own.length() > 1.0 && self.go.loose <= 0.0 && flat(self.pos - before).length() < own.length() * h * 0.4 {
+                let (from, way) = (self.pos + Vec3::Y * 0.3, want / l);
+                if let Some((t, m)) = solid.land.raycast(from, way, WIDE + 0.4) && t > 0.01 && m.is_finite() && m.y >= HANGS && m.y < HOLDS && solid.works.raycast(from, way, t).is_none() { self.hold(from + way * t, m.normalize_or(-way)); return; }
+            }
+        } else {
             self.go.held |= input.up;
             let rising = self.vel.y - self.go.base.y > 0.0;
             let pull = if !rising { FALLING } else if self.go.jumping && self.go.held && !input.up { CUT } else { RISING };
             let fall = self.vel.y * h - pull * h * h * 0.5;
             self.vel.y = (self.vel.y - pull * h).max(-FASTEST); falling = self.vel.y;
             let top = self.pos.y + tall;
-            self.shove(flat(self.vel) * h + Vec3::Y * fall, tall, solid, false);
+            let asked = flat(self.vel) * h;
+            self.shove(asked + Vec3::Y * fall, tall, solid, false);
+            // Shouldered off a face of the ground too steep to come down on: caught hold of, if they push at it or have not far fallen.
+            let off = flat(self.pos - before) - asked; let drop = self.vel.y - self.go.base.y;
+            if self.go.loose <= 0.0 && off.length() > 1e-4 && drop < 2.0 && drop > -9.0 {
+                let out = off.normalize();
+                if (want.dot(out) < -0.3 || drop > -3.0) && let Some((p, m)) = face(solid, self.pos, (out + Vec3::Y * 0.5).normalize()).filter(|(p, _)| p.distance(self.pos) < 0.5) && m.y >= HANGS && m.y < HOLDS { self.hold(p, m); return; }
+            }
             // A deck overhead is as solid from below.
             let now = self.pos.y + tall;
             if now > top && solid.floor(self.pos.with_y(now), 0.0, now - top + 0.02).is_some_and(|c| c.on != On::Ground) { self.pos.y = before.y; self.vel.y = self.vel.y.min(self.go.base.y); }
@@ -362,6 +499,7 @@ impl Body {
         if hard <= JARS { return; }
         events.push(Event::Shake((hard / 30.0).min(0.8)));
         if around.creative { return; }
+        if self.charm.stonefoot() { return; }
         if hard > BREAKS { self.lose("A hard fall", events); } else { self.hurt = self.hurt.max(0.4); events.push(Event::Sound(Cue::Hurt, None, 0.5)); }
     }
     /// Off the land or the deck and into the sea.
@@ -474,6 +612,7 @@ impl Body {
                 let turns: &[f32] = if up { &[0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, PI] } else { &[0.0, 0.5, -0.5, 1.0, -1.0] };
                 turns.iter().find_map(|a| self.ledge(Quat::from_rotation_y(*a) * way, level - 0.6, level + if hard { 2.1 } else { 1.7 }, solid))
             }
+            Mode::Foot if self.go.grip.is_some() => { let into = -flat(self.go.grip.unwrap_or(Vec3::Y)).normalize_or(f); if way.dot(into) > 0.3 { self.ledge(into, self.pos.y + STEP, self.pos.y + 1.5, solid) } else { None } }
             Mode::Foot if self.floor.is_none() && pushing && self.vel.y < 3.0 => self.ledge(way.normalize(), self.pos.y + STEP, self.pos.y + 1.5, solid),
             _ => None,
         };
@@ -484,7 +623,7 @@ impl Body {
         // A moment's pushing, so that swimming by is not climbing out.
         self.go.push += dt;
         if self.mode == Mode::Swim && !up && self.go.push < 0.12 { return; }
-        self.mode = Mode::Foot; self.floor = None;
+        self.mode = Mode::Foot; self.floor = None; self.go.grip = None;
         self.go.asked = 0.0; self.go.push = 0.0; self.go.jumping = false;
         self.go.base = g.vel; self.vel = g.vel;
         self.go.climb = Some(Climb { from: self.pos, to, t: 0.0, lasts: (0.3 + 0.16 * (to.y - self.pos.y).max(0.0)).clamp(0.35, 0.85), floor: g.into() });

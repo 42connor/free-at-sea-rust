@@ -189,7 +189,7 @@ fn the_game_is_led_by_it() {
     let mut g = Game::new(NewWorld { seed: "story".into(), sea: SeaId::Isles, difficulty: Difficulty::Medium, name: "A".into(), look: 0, site: 0 });
     let mut run = |g: &mut Game, n: u32| for _ in 0..n { g.tick(1.0 / 30.0, &Input::default()); let h = g.hud(); assert!(!h.line.is_empty() && !h.why.is_empty()); };
     run(&mut g, 10); assert_eq!((g.hud().chapter, g.hud().goals.len()), (1, 4));
-    g.body.store.add(Item::Shell, 2); g.body.store.add(Item::Wood, 1); g.ask(Ask::Learn("knife".into())); run(&mut g, 3);
+    g.body.store.add(Item::Wood, 2); g.body.store.add(Item::Scrap, 1); g.ask(Ask::Learn("knife".into())); run(&mut g, 3);
     assert!(g.progress.knows("knife")); assert_eq!(g.progress.count("made"), 1); assert!(g.hud().goals[1].met);
     g.ask(Ask::Learn("tank".into())); assert!(!g.progress.knows("tank"));
     let back = Game::load(g.save()); assert_eq!(back.progress.learned, g.progress.learned); assert_eq!(back.progress.counts, g.progress.counts);
@@ -207,4 +207,64 @@ fn the_first_day_has_what_it_asks_for() {
         assert!(g.finds_now().filter(|f| f.afloat && f.pos.distance(g.home()) < 90.0).count() >= 4, "{sea:?} {site}: it all went");
         g.ask(Ask::Creative(true)); assert!(g.creative()); let mut g = Game::load(g.save()); g.ask(Ask::Creative(false)); assert_eq!(g.world.difficulty, Difficulty::Hard);
     } }
+}
+
+// ── The coach (UX): how each thing is done, in words with keys ──
+/// The keys a text may name: the bound ones are checked against the app's list there; these are the ones core may use.
+const KEYS_SAID: &[&str] = &["use", "bench", "pack", "chart", "parts", "guide", "eat", "stow", "tool", "up", "down", "ahead", "back", "left", "right", "run", "light", "fire", "scope", "boats", "keys", "goals", "click", "hold", "digits", "refuel", "horn", "turn", "empty"];
+fn plain(t: &str) { assert!(!t.contains('!') && !t.contains('\u{2014}'), "{t}"); for k in keys_in(t) { assert!(KEYS_SAID.contains(&k), "{{{k}}} in: {t}"); } assert_eq!(t.matches('{').count(), keys_in(t).len(), "{t}"); }
+#[test]
+fn every_step_of_every_chapter_says_how() {
+    assert_eq!(arc::HOW.len(), CHAPTERS.len());
+    for (c, how) in CHAPTERS.iter().zip(arc::HOW.iter()) {
+        assert_eq!(c.steps.len(), how.len(), "{}", c.title);
+        for (how, hint, _) in how.iter() { assert!(how.len() > 12 && hint.len() > 12 && how != hint); plain(how); plain(hint); assert!(!how.ends_with('.') && !hint.ends_with('.')); }
+    }
+    // Every tool and every node says how it is had, whatever is known.
+    for &t in Tool::ALL { let how = tool_getting(t, |_| false); assert!(!how.is_empty(), "{}", t.id()); plain(&how); }
+    for n in tree() { let how = getting(n, |_| false); assert!(!how.is_empty(), "{}", n.id); plain(&how); assert!(!getting(n, |_| true).is_empty()); }
+    assert_eq!(keyed("Press {use} or {nothing}, {", |k| if k == "use" { "E".into() } else { String::new() }), "Press E or , {");
+}
+#[test]
+fn the_whole_way_through_there_is_a_how_and_each_step_is_ticked_once() {
+    let mut s = Sim::new(); let mut n = 0; let mut sheets = std::collections::BTreeSet::new();
+    loop {
+        s.read();
+        let c = s.p.coach();
+        if !matches!(s.p.next(), Do::Rest) { assert!(!c.how.is_empty() && !c.hint.is_empty(), "nothing said for: {:?}", s.p.line()); }
+        plain(&c.how); plain(&c.hint); sheets.insert(c.sheet);
+        for &(_, need, _) in &c.need { assert!(need > 0); }
+        if let Do::Make(node) = s.p.next() { assert_eq!(c.need.len(), node.bill.len()); assert_eq!(c.sheet, "bench"); assert!(c.how.contains(node.name) || c.how.to_lowercase().contains(&node.name.to_lowercase()), "{}", c.how); }
+        if !s.obey() { break; }
+        n += 1; assert!(n < 4000);
+    }
+    assert!(sheets.contains("bench"));
+    // Never twice; and a step already done when its chapter opens (the mask, made early) is not news.
+    let (mut told, mut all) = (0, 0);
+    for c in &CHAPTERS { for st in c.steps { let said = format!("Done: {}", st.label); let n = s.said.iter().filter(|e| matches!(e, Event::News(t, _) if *t == said)).count(); assert!(n <= 1, "{said}"); told += n; all += 1; } }
+    assert!(told * 4 >= all * 3, "{told} of {all}");
+    assert_eq!(s.said.iter().filter(|e| matches!(e, Event::News(t, _) if t.starts_with("Done: "))).count(), told);
+}
+#[test]
+fn two_minutes_on_one_thing_brings_the_hint_and_doing_it_takes_it_away() {
+    let mut s = Sim::new(); s.quiet(); s.read();
+    assert!(!s.p.stuck());
+    let was = s.p.line().0;
+    for _ in 0..((STUCK / 0.5) as usize - 4) { s.step(0.5, vec![]); s.b.fed = 90.0; s.b.warmth = 1.0; }
+    if s.p.line().0 == was { assert!(!s.p.stuck(), "too soon"); for _ in 0..8 { s.step(0.5, vec![]); } assert!(s.p.stuck()); assert!(!s.p.coach().hint.is_empty()); }
+    // Doing the thing asked starts the count again.
+    let mut n = 0; while s.p.line().0 == was { assert!(s.obey()); n += 1; assert!(n < 50); }
+    s.step(0.6, vec![]); assert!(!s.p.stuck(), "{:?}", s.p.line());
+}
+#[test]
+fn the_first_tool_is_made_of_what_drifts_by() {
+    let k = node("knife").unwrap(); assert!(k.needs.is_empty());
+    for &(i, n) in k.bill { assert!(matches!(i, Item::Wood | Item::Scrap) && n <= 2, "{}", i.id()); }
+    use crate::{game::Game, input::{Input, NewWorld}};
+    let mut g = Game::new(NewWorld { seed: "coach".into(), sea: SeaId::Isles, difficulty: Difficulty::Medium, name: "A".into(), look: 0, site: 0 });
+    for _ in 0..20 { g.tick(1.0 / 30.0, &Input::default()); }
+    let h = g.hud(); assert!(!h.how.is_empty() && h.hint.is_empty(), "{} / {}", h.how, h.hint); assert!(h.boss.is_none()); assert!(h.tools.contains(&Tool::Hand));
+    let s = g.sheets(); assert_eq!(s.next.0, h.line); assert_eq!(s.next.1, h.how);
+    // Something to steer for stands on the compass when the thing asked for is in the sea.
+    if !h.need.is_empty() { assert!(h.blips.iter().any(|b| b.icon == "goal"), "{}", h.line); }
 }

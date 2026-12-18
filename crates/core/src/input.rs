@@ -16,6 +16,8 @@ pub struct Input {
     pub yaw: f32,
     pub pitch: f32,
     pub telescope: bool,
+    /// (ENCHANT) The cast key held: a chosen spell gathers on what is held or looked at.
+    pub cast: bool,
 }
 /// A press.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,6 +28,8 @@ pub enum Act {
     /// Building.
     Bar(u8), BarStep(i8), EmptyHand, Style, Paint(i8), Turn, Pass, Place, Remove, Copy, Undo, Upgrade,
     View, ScopeStep(i8),
+    /// (ENCHANT) Casts the chosen spell without holding: what a tap on its prompt does.
+    Cast,
 }
 /// Something asked for from a list or a sheet.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -34,6 +38,10 @@ pub enum Ask {
     StowAll, TakeFromStore(crate::items::Item, u16), EatItem(crate::items::Item), DropItem(crate::items::Item, u16), PlantSeed,
     AcceptMission(String), TrackMission(Option<String>), Trade { village: u32, offer: u8 }, Waypoint(Option<[f32; 2]>),
     Anchor(bool), SetGear(crate::ids::Relic, bool), FastTravel(u32), Creative(bool),
+    /// (MAKING) A recipe of `make::BOOK` by its id, so many times; a load or fuel into the smelter at hand; what it has made, out.
+    Craft(String, u8), SmelterLoad(crate::items::Item, u16), SmelterFuel(crate::items::Item, u16), SmelterTake,
+    /// (ENCHANT) Chooses the spell the cast key casts ("" for none); lifts a spell off the nth enchanted thing.
+    Spell(String), Lift(u8, String),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Difficulty { Easy, Medium, Hard, Creative }

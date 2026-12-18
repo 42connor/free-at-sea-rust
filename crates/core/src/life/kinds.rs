@@ -19,7 +19,9 @@ pub enum Way { /// A packed ball that turns about itself and travels.
     Bottom, /// Lies on the sand, and glides off.
     Ray, /// Head out of a hole.
     Den, /// Stands in the sand and withdraws.
-    Eel, Pod, Whale, Seal, Bird, Flier, Shark, Gaunt }
+    Eel, Pod, Whale, Seal, Bird, Flier, Shark, Gaunt, /// Walks the land: `beast`.
+    Land, /// Flies over the land from perch to perch, or out of a roost: `wing`.
+    Wing }
 #[derive(Clone, Copy, Debug)]
 pub struct Kind { pub sp: Species, pub way: Way, /// The seas it is in.
     pub fam: u8, /// How many together, least and most.
@@ -46,7 +48,7 @@ pub static KINDS: [Kind; Species::COUNT] = [
     k(S::Orca, Way::Pod, NORTH, (3, 3), (0.0, 14.0), 9.0, 1, 110.0, 0, 7.0, (3.0, 7.0), 6.0, 6.0, (80.0, 120.0)),
     k(S::Whitetip, Way::Shark, WARM | OPEN, (1, 1), (0.5, 16.0), 8.0, 2, 30.0, 0, 3.0, (1.6, 8.0), 3.0, 0.0, (45.0, 62.0)),
     k(S::Turtle, Way::Roam, WARM, (1, 1), (0.0, 14.0), 4.0, 2, 25.0, 0, 1.1, (0.7, 1.8), 2.0, 0.0, (30.0, 52.0)),
-    k(S::Manta, Way::Roam, WARM, (1, 2), (2.0, 14.0), 8.0, 1, 50.0, 0, 4.2, (1.4, 3.2), 6.0, 1.0, (45.0, 68.0)),
+    k(S::Manta, Way::Roam, WARM, (1, 5), (2.0, 14.0), 8.0, 1, 50.0, 0, 4.2, (1.4, 3.2), 6.0, 1.0, (45.0, 68.0)),
     k(S::MoonJelly, Way::Jelly, WARM | OPEN, (14, 26), (1.5, 9.0), 6.0, 1, 20.0, 0, 0.35, (0.10, 0.25), 1.8, 7.0, (30.0, 50.0)),
     k(S::Stinger, Way::Jelly, OPEN, (12, 22), (2.0, 28.0), 10.0, 1, 20.0, 0, 0.12, (0.12, 0.30), 1.6, 7.0, (30.0, 48.0)),
     k(S::LionsMane, Way::Jelly, NORTH, (1, 2), (2.0, 14.0), 8.0, 2, 25.0, 0, 1.8, (0.10, 0.25), 7.0, 7.0, (40.0, 60.0)),
@@ -98,7 +100,48 @@ pub static KINDS: [Kind; Species::COUNT] = [
     floor(S::Lobster, Way::Bottom, OPEN | NORTH, (1, 2), (3.0, 34.0), 0.5, 0.07, 0.7),
     floor(S::CurledOctopus, Way::Bottom, OPEN | NORTH, (1, 1), (4.0, 36.0), 0.4, 0.12, 0.8),
     k(S::Gaunt, Way::Gaunt, 31, (5, 5), (-60.0, 0.0), 0.0, 0, 0.0, 1, 2.2, (1.1, 2.2), 3.0, 0.0, (28.0, 40.0)),
+    // The land: sizes are nose to rump (a bird's, bill to tail; the heron's and the penguin's, their height). `reach` is how far each strays from home.
+    land(S::BeachCrab, WARM | OPEN | LAKE, (3, 7), 0.12, (0.3, 2.4), 5.0, 0),
+    land(S::Goat, ANY | LAKE, (2, 5), 1.2, (0.9, 6.4), 9.0, 0),
+    land(S::Boar, WARM | OPEN, (1, 3), 1.3, (0.8, 7.2), 8.0, 0),
+    land(S::Deer, WARM | OPEN | LAKE, (3, 6), 1.3, (0.9, 9.0), 10.0, 0),
+    land(S::Monkey, WARM, (3, 6), 0.55, (1.0, 6.0), 7.0, 0),
+    land(S::Lizard, WARM | OPEN, (1, 3), 0.3, (0.3, 4.0), 3.0, 0),
+    land(S::Monitor, WARM, (1, 1), 2.2, (0.5, 4.5), 8.0, 0),
+    land(S::Tortoise, WARM, (1, 2), 0.9, (0.1, 0.3), 5.0, 0),
+    land(S::Rabbit, WARM | OPEN | LAKE, (2, 5), 0.4, (0.8, 8.0), 7.0, 0),
+    land(S::Rat, ANY | LAKE, (2, 5), 0.24, (0.6, 4.0), 6.0, 1),
+    land(S::Snake, WARM | OPEN, (1, 1), 1.4, (0.3, 2.4), 5.0, 0),
+    land(S::Penguin, NORTH, (5, 10), 0.9, (0.45, 2.0), 6.0, 0),
+    land(S::ArcticFox, NORTH, (1, 2), 0.7, (1.2, 9.0), 12.0, 0),
+    land(S::PolarBear, NORTH, (1, 1), 2.5, (1.1, 7.0), 14.0, 0),
+    land(S::Walrus, NORTH, (2, 5), 3.0, (0.25, 1.1), 3.0, 0),
+    land(S::Heron, WARM | OPEN | LAKE, (1, 1), 1.0, (0.35, 1.0), 6.0, 0),
+    land(S::Chicken, WARM | OPEN | LAKE, (3, 6), 0.4, (0.5, 3.6), 5.0, 0),
+    k(S::Parrot, Way::Wing, WARM, (4, 8), (-12.0, -2.0), 0.0, 0, 0.0, -1, 0.4, (5.0, 11.0), 0.6, 1.6, LAND),
+    k(S::Bat, Way::Wing, WARM | OPEN, (12, 22), (-30.0, -3.0), 0.0, 0, 0.0, 1, 0.28, (5.0, 9.0), 0.6, 12.0, LAND),
+    // More of the sea.
+    k(S::GreatWhite, Way::Shark, OPEN | NORTH, (1, 1), (0.5, 22.0), 14.0, 1, 150.0, 0, 4.8, (1.8, 9.5), 4.5, 0.0, (55.0, 76.0)),
+    k(S::TigerShark, Way::Shark, WARM, (1, 1), (0.5, 16.0), 7.0, 1, 90.0, 1, 3.8, (1.4, 8.0), 3.6, 0.0, (46.0, 64.0)),
+    reef(S::GiantGrouper, WARM, (1, 1), (6.0, 34.0), 2.0, (0.15, 2.0), 2.4, 1.6),
+    reef(S::SeaSnake, WARM, (1, 2), (2.0, 22.0), 1.2, (0.3, 1.6), 1.0, 4.0),
+    k(S::Swordfish, Way::Roam, OPEN, (1, 2), (2.0, 20.0), 14.0, 1, 80.0, 0, 3.0, (2.6, 10.0), 4.5, 3.0, (50.0, 70.0)),
+    k(S::Sunfish, Way::Roam, WARM | OPEN, (1, 1), (0.6, 8.0), 9.0, 1, 90.0, -1, 2.2, (0.4, 1.2), 4.0, 0.0, (40.0, 60.0)),
+    k(S::Anglerfish, Way::Roam, ANY, (1, 1), (20.0, 40.0), 24.0, 2, 30.0, 0, 0.8, (0.12, 0.6), 2.0, 0.0, (22.0, 44.0)),
+    k(S::Lanternfish, Way::Ball, WARM | OPEN, (70, 110), (4.0, 30.0), 20.0, 1, 40.0, 0, 0.11, (0.6, 3.2), 0.36, 2.6, (34.0, 52.0)),
+    k(S::GiantSquid, Way::Roam, OPEN, (1, 1), (14.0, 44.0), 30.0, 1, 170.0, 0, 8.0, (0.8, 5.0), 8.0, 0.0, (50.0, 80.0)),
+    k(S::CombJelly, Way::Jelly, ANY, (10, 18), (1.5, 12.0), 6.0, 1, 25.0, 0, 0.14, (0.08, 0.2), 1.5, 6.0, (26.0, 44.0)),
+    k(S::Otter, Way::Seal, OPEN, (2, 3), (0.0, 8.0), 2.5, 1, 40.0, 0, 1.2, (1.0, 4.0), 1.8, 3.0, (40.0, 62.0)),
+    k(S::PilotWhale, Way::Pod, WARM | OPEN, (4, 7), (0.0, 16.0), 14.0, 1, 130.0, 0, 5.5, (2.2, 6.0), 5.5, 6.0, (75.0, 110.0)),
+    k(S::BlueWhale, Way::Whale, OPEN, (1, 1), (0.0, 30.0), 45.0, 1, 280.0, 0, 25.0, (3.0, 5.0), 25.0, 0.0, (170.0, 250.0)),
+    k(S::Puffin, Way::Bird, NORTH, (4, 8), (-16.0, 2.0), 4.0, 1, 35.0, 0, 0.3, (9.0, 20.0), 1.6, 12.0, (150.0, 230.0)),
+    k(S::Pelican, Way::Bird, WARM, (3, 6), (-22.0, 2.0), 4.0, 1, 40.0, 0, 1.4, (8.0, 20.0), 3.2, 20.0, (180.0, 280.0)),
+    k(S::Albatross, Way::Bird, OPEN, (1, 2), (-28.0, 0.0), 12.0, 1, 70.0, 0, 1.2, (10.0, 20.0), 4.0, 26.0, (200.0, 320.0)),
+    k(S::Frigatebird, Way::Bird, WARM, (2, 4), (-60.0, -24.0), 6.0, 1, 50.0, 0, 1.0, (9.0, 18.0), 4.0, 30.0, (200.0, 320.0)),
 ];
+const LAND: (f32, f32) = (26.0, 80.0);
+/// What walks: least and most together, length, paces, how far it strays, and its hours (1: by night only).
+const fn land(sp: Species, fam: u8, n: (u16, u16), size: f32, speed: (f32, f32), reach: f32, hours: i8) -> Kind { k(sp, Way::Land, fam, n, (-40.0, 0.0), 0.0, 0, 0.0, hours, size, speed, size, reach, LAND) }
 pub fn kind(s: Species) -> &'static Kind { &KINDS[s.n().min(KINDS.len() - 1)] }
 /// Fish a net or spear takes one of: how many it is worth. 0: not taken.
 pub fn worth(s: Species) -> u16 { match s {
@@ -110,9 +153,9 @@ pub enum Bed { Coral, Meadow, Rock, Sand, Kelp }
 pub fn bed_of(zone: f32, cold: bool) -> Bed { if cold { if zone < 0.4 { Bed::Kelp } else if zone < 0.7 { Bed::Rock } else { Bed::Sand } } else if zone < 0.42 { Bed::Coral } else if zone < 0.6 { Bed::Meadow } else if zone < 0.76 { Bed::Rock } else { Bed::Sand } }
 /// What lives on each kind of bottom, and the chance a patch has it.
 pub fn dwellers(bed: Bed, cold: bool) -> &'static [(Species, f32)] { match (bed, cold) {
-    (Bed::Coral, _) => &[(S::Chromis, 0.8), (S::Anthias, 0.65), (S::Tang, 0.5), (S::Parrotfish, 0.5), (S::Wrasse, 0.5), (S::Sergeant, 0.4), (S::Clownfish, 0.45), (S::Butterflyfish, 0.5), (S::Grouper, 0.25), (S::Snapper, 0.25), (S::Clam, 0.4), (S::ReefCrab, 0.35), (S::SpinyLobster, 0.3), (S::Octopus, 0.25), (S::Moray, 0.3), (S::Seastar, 0.25)],
-    (Bed::Meadow, false) => &[(S::Silverside, 0.85), (S::Seahorse, 0.6), (S::Seastar, 0.5), (S::Stingray, 0.2), (S::Cucumber, 0.2), (S::Wrasse, 0.2)],
-    (Bed::Rock, false) => &[(S::Snapper, 0.6), (S::Sergeant, 0.5), (S::Grouper, 0.35), (S::Moray, 0.45), (S::SpinyLobster, 0.45), (S::Urchin, 0.5), (S::RockCrab, 0.5), (S::Seastar, 0.4), (S::Octopus, 0.2)],
+    (Bed::Coral, _) => &[(S::Chromis, 0.8), (S::Anthias, 0.65), (S::Tang, 0.5), (S::Parrotfish, 0.5), (S::Wrasse, 0.5), (S::Sergeant, 0.4), (S::Clownfish, 0.45), (S::Butterflyfish, 0.5), (S::Grouper, 0.25), (S::Snapper, 0.25), (S::Clam, 0.4), (S::ReefCrab, 0.35), (S::SpinyLobster, 0.3), (S::Octopus, 0.25), (S::Moray, 0.3), (S::Seastar, 0.25), (S::SeaSnake, 0.2), (S::GiantGrouper, 0.1)],
+    (Bed::Meadow, false) => &[(S::Silverside, 0.85), (S::Seahorse, 0.6), (S::Seastar, 0.5), (S::Stingray, 0.2), (S::Cucumber, 0.2), (S::Wrasse, 0.2), (S::SeaSnake, 0.25)],
+    (Bed::Rock, false) => &[(S::Snapper, 0.6), (S::Sergeant, 0.5), (S::Grouper, 0.35), (S::Moray, 0.45), (S::SpinyLobster, 0.45), (S::Urchin, 0.5), (S::RockCrab, 0.5), (S::Seastar, 0.4), (S::Octopus, 0.2), (S::GiantGrouper, 0.3)],
     (Bed::Sand, false) => &[(S::GardenEel, 0.55), (S::Stingray, 0.5), (S::Cucumber, 0.5), (S::RockCrab, 0.3)],
     (Bed::Kelp, _) | (Bed::Meadow, true) => &[(S::Pollock, 0.7), (S::Silverside, 0.4), (S::Ballan, 0.6), (S::CuckooWrasse, 0.5), (S::Urchin, 0.6), (S::RockCrab, 0.4), (S::Lumpsucker, 0.3), (S::Cod, 0.3), (S::Seastar, 0.3)],
     (Bed::Rock, true) => &[(S::Cod, 0.6), (S::Pollock, 0.35), (S::Lobster, 0.6), (S::CurledOctopus, 0.4), (S::Lumpsucker, 0.4), (S::CuckooWrasse, 0.4), (S::Seastar, 0.5), (S::Urchin, 0.5), (S::RockCrab, 0.4)],

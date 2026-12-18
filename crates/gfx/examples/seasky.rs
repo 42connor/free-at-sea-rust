@@ -60,7 +60,7 @@ fn bed() -> Vec<[f32; 9]> {
 }
 
 #[derive(Clone)]
-struct Scene { name: &'static str, eye: Vec3, yaw: f32, pitch: f32, sky: Sky, sea: Sea, lights: Vec<Light>, wakes: Vec<Wake>, ripples: Vec<Ripple>, particles: Vec<Particle>, dry: Vec<(Vec3, Vec3)>, lead: f32 }
+struct Scene { name: &'static str, eye: Vec3, yaw: f32, pitch: f32, sky: Sky, sea: Sea, lights: Vec<Light>, wakes: Vec<Wake>, ripples: Vec<Ripple>, particles: Vec<Particle>, dry: Vec<(Vec3, Vec3)>, holes: Vec<[f32; 4]>, lead: f32 }
 type Rgb = [f32; 3];
 /// The original's keyframes of the day.
 fn light(zenith: Rgb, horizon: Rgb, sun: Rgb, deep: Rgb, up: f32, az: f32, night: f32) -> (Sky, Sea) {
@@ -77,7 +77,7 @@ fn scenes() -> Vec<Scene> {
     let dusk = light([0.065, 0.12, 0.3], [0.74, 0.45, 0.31], [2.3, 1.05, 0.4], [0.009, 0.034, 0.072], 3.0, -12.0, 0.3);
     let after = light([0.035, 0.06, 0.16], [0.42, 0.24, 0.2], [0.0, 0.0, 0.0], [0.005, 0.02, 0.05], -4.0, -12.0, 0.8);
     let night = light([0.03, 0.05, 0.12], [0.08, 0.11, 0.2], [0.3, 0.37, 0.55], [0.004, 0.013, 0.034], 24.0, -10.0, 1.0);
-    let mk = |name, (sky, sea): (Sky, Sea), eye, yaw: f32, pitch: f32| Scene { name, eye, yaw: yaw.to_radians(), pitch: pitch.to_radians(), sky, sea, lights: vec![], wakes: vec![], ripples: vec![], particles: vec![], dry: vec![], lead: 0.0 };
+    let mk = |name, (sky, sea): (Sky, Sea), eye, yaw: f32, pitch: f32| Scene { name, eye, yaw: yaw.to_radians(), pitch: pitch.to_radians(), sky, sea, lights: vec![], wakes: vec![], ripples: vec![], particles: vec![], dry: vec![], holes: vec![], lead: 0.0 };
     let lee = vec3(-6.0, 3.2, 2.0);
     let out = vec3(-700.0, 6.0, 300.0);
     let mut v = vec![
@@ -92,6 +92,8 @@ fn scenes() -> Vec<Scene> {
         mk("wake", noon, vec3(-40.0, 9.0, 46.0), -50.0, -18.0), mk("lamps", night, lee, -8.0, -3.0), mk("glow", night, vec3(-20.0, 4.0, 10.0), -20.0, -14.0),
         mk("snow", morning, lee, 0.0, -3.0), mk("mist", morning, lee, 0.0, -3.0), mk("puffs", golden, vec3(0.0, 2.2, 2.0), -5.0, -2.0),
         mk("bow", golden, lee, 168.0, 14.0), mk("windy", noon, vec3(-400.0, 4.0, 200.0), 250.0, -4.0), mk("dry", noon, vec3(0.0, -2.5, 2.0), 3.0, 8.0),
+        // A hole dug dry below the sea's level: seen from outside, and from in it looking up and out.
+        mk("hole", noon, vec3(-6.0, 6.0, 2.0), 0.0, -30.0), mk("in_hole", noon, vec3(6.0, -2.5, 2.0), 3.0, 25.0),
     ];
     for s in &mut v {
         match s.name {
@@ -118,6 +120,7 @@ fn scenes() -> Vec<Scene> {
             "blow" => { s.sea.calm = 1.8; s.sky.wind = vec2(9.0, 3.0); }
             "mist" => s.sky.mist = 0.8,
             "bow" => { s.sky.rain = 0.25; s.sky.overcast = 0.2; s.lead = 12.0; }
+            "hole" | "in_hole" => s.holes = vec![[6.0, -1.0, 2.0, 4.0], [6.0, -4.0, 2.0, 3.0]],
             "dry" => s.dry = vec![(vec3(-3.0, -4.5, -1.5), vec3(3.5, -0.6, 5.5))],
             "puffs" => {
                 let r = chance;
@@ -140,7 +143,7 @@ fn scenes() -> Vec<Scene> {
 }
 fn frame<'a>(s: &'a Scene, time: f32, nothing: &'a DrawList) -> Frame<'a> {
     Frame { time, dt: 1.0 / 60.0, camera: Camera { eye: s.eye, yaw: s.yaw, pitch: s.pitch, roll: 0.0, fov: 65f32.to_radians(), near: 0.08 }, sky: s.sky, sea: s.sea, draws: nothing, hand: nothing, set_roots: &[],
-        lights: &s.lights, wakes: &s.wakes, ripples: &s.ripples, particles: &s.particles, dry: &s.dry, uploads: Vec::new(), scope: 0.0, hurt: 0.0, dark: 0.0 }
+        lights: &s.lights, wakes: &s.wakes, ripples: &s.ripples, particles: &s.particles, dry: &s.dry, holes: &s.holes, uploads: Vec::new(), scope: 0.0, hurt: 0.0, dark: 0.0 }
 }
 
 fn swell(x: f32, z: f32, t: f32, trains: &[Vec4; 4]) -> f32 { trains.iter().map(|w| w.z * (w.x * x + w.y * z - w.w * t).sin()).sum() }
@@ -152,7 +155,10 @@ fn globals(f: &Frame) -> Globals {
         let k: Vec2 = d.normalize() * (std::f32::consts::TAU / len);
         *w = vec4(k.x, k.y, a * f.sea.calm, s);
     }
-    let under = c.eye.y < swell(c.eye.x, c.eye.z, f.time, &g.trains);
+    let in_hole = f.holes.iter().any(|h| vec3(h[0], h[1], h[2]).distance(c.eye) < h[3]);
+    for (i, h) in f.holes.iter().take(16).enumerate() { g.holes[i] = Vec4::from_array(*h); }
+    g.hole_n = vec4(f.holes.len().min(16) as f32, in_hole as u32 as f32, 0.0, 0.0);
+    let under = !in_hole && c.eye.y < swell(c.eye.x, c.eye.z, f.time, &g.trains);
     g.view_proj = vp; g.inv_view_proj = vp.inverse(); g.eye = c.eye.extend(under as u32 as f32);
     g.sun_dir = f.sky.sun_dir.extend(f.sky.night); g.sun = f.sky.sun.extend(f.sky.overcast); g.zenith = f.sky.zenith.extend(f.sky.mist); g.horizon = f.sky.horizon.extend(f.sky.flash);
     g.deep = f.sea.deep.extend(f.sea.murk); g.sea = vec4(f.sea.calm, f.sea.glow, f.sky.rain, f.sky.snow); g.wind = vec4(f.sky.wind.x, f.sky.wind.y, f.sky.aurora, 0.0);

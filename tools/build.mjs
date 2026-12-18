@@ -77,7 +77,7 @@ if (audioToml.includes("cdylib")) {
 // ── The page ──
 const read = (f) => readFileSync(join(web, f), "utf8");
 const plain = new Set(["index.html", "sw.js", "manifest.webmanifest", "favicon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable.png"]);
-const sheets = ["base.css", "hud.css", "sheets.css"].filter((f) => existsSync(join(web, f)));
+const sheets = ["base.css", "hud.css", "sheets.css", "chat.css"].filter((f) => existsSync(join(web, f)));
 const named = {};
 for (const f of walk(join(web, "fonts"))) named[`fonts/${f}`] = put(`fonts/${f}`, readFileSync(join(web, "fonts", f)));
 /** Names in a text changed for the hashed ones. */

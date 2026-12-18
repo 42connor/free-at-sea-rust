@@ -127,7 +127,7 @@ struct Drop { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
   let seen = rel / max(dist, 0.01);
   let level = air_swell(p.xz);
   if (under == (p.y > level) || dist < 0.35) { return o; }
-  if (g.counts.w > 0.5 && air_in_dry(p)) { return o; }
+  if (air_dry_any() && air_in_dry(p)) { return o; }
   let u = corner(i);
   let px = 2.0 * g.screen.w / max(length(vec3f(g.view_proj[0][1], g.view_proj[1][1], g.view_proj[2][1])), 0.1) * dist;
   let edge = 1.0 - smoothstep(0.36, 0.5, max(max(abs(rel.x) / box.x, abs(rel.z) / box.z), abs(rel.y) / box.y));

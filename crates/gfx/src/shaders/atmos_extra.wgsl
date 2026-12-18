@@ -7,6 +7,14 @@ struct Extra {
   meteor: vec4f,   // where a shooting star is; w how bright
   trail: vec4f,    // where its tail ends; w the rainbow 0..1
   sea: vec4f,      // how lively the small waves are, whitecaps 0..1, the wind's way (x, z)
+  // What moves on the sea, summed in f64 and wrapped (atmos/flow.rs): the shader counts places from the eye and adds these.
+  phase: vec4f,              // each swell train's phase at the eye
+  more: array<vec4f, 4>,     // waves that only light the water: k (x, z), height at calm 1, phase at the eye
+  lay: array<vec4f, 6>,      // the ripple layers and the spindrift: its x axis (cos, sin), and where the eye is in it, in tiles
+  lace: vec4f,               // where the eye is in the two layers of foam lace, in tiles
+  flow: vec4f,               // how far the cat's paws (xy) and the gusts (zw) have been blown, in tiles
+  eyew: vec4f,               // the eye's x and z wrapped to 1024 m; where it is in the froth, in tiles
+  glow: vec4f,               // the sea's own light now, its blooms, unused, unused
 };
 @group(1) @binding(0) var<uniform> x: Extra;
 @group(1) @binding(1) var ripple_tex: texture_2d<f32>;   // slopes in standard deviations (rg), foam (b), slope squared (a)

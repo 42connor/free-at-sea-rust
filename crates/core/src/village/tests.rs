@@ -215,7 +215,7 @@ fn the_real_seas_have_their_villages_and_a_spade_does_not_move_them() {
     let land = real(7, SeaId::Isles); let mut w = Villages::default(); w.plan(&land.atlas, &land); let home = w.list.len(); assert!(home >= 2 && w.list.iter().all(|v| v.id / 4 == SeaId::Isles.n() as u32));
     let j = w.list[0].jetty; run_on(&mut w); for k in CHAIN { assert!(w.story(k).is_some(), "no {k:?}"); } assert!(w.list.len() > home + 5);
     for (v, s) in w.list.iter().zip(&w.sites) { assert!(s.dive.y < -1.0 && s.dive.y > -14.0 || !s.story, "{}: {}", v.name, s.dive); assert!(land.height(v.jetty.x, v.jetty.z) < -0.8); for b in s.b.slabs.iter().filter(|b| b.drop == 0.0) { assert!(land.height(b.c.x, b.c.y) < b.top, "{} is under the ground", v.name); } }
-    let dug = Land::new(land.atlas.clone(), vec![crate::land::Dig { at: [j.x, land.height(j.x, j.z), j.z], r: 3.0 }]); let mut b = Villages::default(); b.plan(&dug.atlas, &dug);
+    let dug = Land::new(land.atlas.clone(), vec![crate::land::Dig { at: [j.x, land.height(j.x, j.z), j.z], r: 3.0, ..Default::default() }]); let mut b = Villages::default(); b.plan(&dug.atlas, &dug);
     // Saved in the middle of founding and loaded again, the rest come out as they would have.
     let mut ev = Events::new(); for _ in 0..40 { b.tick(0.016, &noon(1), vec3(1.0e5, 0.0, 0.0), W, &vec![], &mut ev); } assert!(b.more());
     let text = serde_json::to_string(&b).unwrap(); let mut c: Villages = serde_json::from_str(&text).unwrap(); c.plan(&dug.atlas, &dug); same(&b, &c); run_on(&mut b); run_on(&mut c); same(&b, &w); same(&c, &w);

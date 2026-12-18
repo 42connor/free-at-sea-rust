@@ -63,7 +63,7 @@ fn sizes_are_the_specs() {
         assert!((b.x + a.x).abs() * 0.5 < s.length * 0.12, "{id:?} is not amidships on her origin: {a} {b}");
         println!("   pieces {:?}", ps.iter().map(|p| p.1.lods.iter().map(|l| l.0.triangles()).collect::<Vec<_>>()).collect::<Vec<_>>());
         // What a level may weigh: 3,000 or so near to for the small ones and 6,000 for the big, a quarter or so of that next, a few hundred from afar.
-        let big = matches!(id, VesselId::Tug | VesselId::Srn6 | VesselId::Plane | VesselId::Mbr2 | VesselId::Be12 | VesselId::Be200 | VesselId::Lun | VesselId::Blimp | VesselId::V6);
+        let big = matches!(id, VesselId::Tug | VesselId::Srn6 | VesselId::Plane | VesselId::Mbr2 | VesselId::Be12 | VesselId::Be200 | VesselId::Lun | VesselId::Blimp | VesselId::V6 | VesselId::Truck | VesselId::Balloon);
         for (d, most) in [if big { 6100 } else { 3050 }, if big { 1500 } else { 1100 }, if big { 580 } else { 320 }].into_iter().enumerate() { let t = h.lods[d].0.triangles(); assert!(t <= most, "{id:?}: {t} triangles at level {d}, {most} at most"); }
         assert!(h.lods[2].1 >= 2000.0 && h.lods[0].1 < h.lods[1].1 && h.lods[1].1 < h.lods[2].1);
     }

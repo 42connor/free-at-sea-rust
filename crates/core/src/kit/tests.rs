@@ -225,10 +225,10 @@ fn rails_stop_a_walker_and_doors_let_one_by() {
         let q = go(&w, vec3(0.5, 0.0, 0.2), Vec3::X * 0.7, 6);
         assert!(q.x < 1.3, "{id:?} not through its frame: {q}");
     }
-    // A part passed as a ghost is walked through.
+    // Nothing built is walked through, whatever it was marked as when it was laid (see played.rs).
     let n = w.list[0].find(IVec3::new(2, 0, 0), EDGE).expect("a rail");
     w.list[0].edit(|p| p[n].pass = true);
-    assert!(go(&w, vec3(3.8, 0.0, 0.75), Vec3::X, 20).x > 4.6);
+    assert!(go(&w, vec3(3.8, 0.0, 0.75), Vec3::X, 20).x < 4.2);
 }
 
 #[test]

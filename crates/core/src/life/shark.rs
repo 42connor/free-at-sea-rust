@@ -44,18 +44,26 @@ impl Life {
     }
     #[cfg(test)]
     pub(super) fn hunt_id(&self) -> u32 { self.hunt.who }
+    pub(super) fn hunt_who(&self) -> u32 { self.hunt.who }
+    /// Struck when it was only passing: it turns on whoever did it, and does not stop to look.
+    pub(super) fn set_on(&mut self, id: u32) { self.hunt = Hunt { stage: Stage::Circle, who: id, since: self.time, interest: 0.0, early: None, round: self.hunt.round.max(2), ..self.hunt }; }
+    /// A blow that met it in its run.
+    pub(super) fn strike_home(&mut self, ev: &mut Events) { self.turned(ev); ev.push(Event::SharkTurned); }
     fn away(&mut self, rest: f32) { self.attack = None; self.hunt.stage = Stage::Away; self.hunt.since = self.time; self.hunt.rest = self.time + rest; self.hunt.interest = 0.0; self.hunt.early = None; }
     /// The sharks' own round, and the hunt if there is one. Returns a bite.
     pub(super) fn hunting(&mut self, c: &Ctx, ev: &mut Events) -> Option<Blow> {
         let keen = if c.p.shark.is_finite() { c.p.shark.clamp(0.0, 3.0) } else { 1.0 };
         let safe = !c.p.swimming || c.shallows() || self.guarded(c.mid);
         let mut blow = None;
-        let hunter = if self.hunt.stage == Stage::None { None } else { self.animals.iter().position(|a| a.id == self.hunt.who && a.species == Species::Whitetip) };
+        let hunter = if self.hunt.stage == Stage::None { None } else { self.animals.iter().position(|a| a.id == self.hunt.who && kind(a.species).way == Way::Shark) };
+        // The great white does not look first, comes faster, and is soon back.
+        let fierce = hunter.is_some_and(|i| self.animals[i].species == Species::GreatWhite);
+        let keen = if fierce { (keen * 1.5).max(0.8) } else { keen };
         if hunter.is_none() && self.hunt.stage != Stage::None { self.attack = None; self.hunt.stage = Stage::None; }
         // Each on its round: a fin shown now and then in quiet water.
         let (mut near, mut nearest) = (None, NOTICE);
         for i in 0..self.animals.len() {
-            if self.animals[i].species != Species::Whitetip || Some(i) == hunter { continue; }
+            if kind(self.animals[i].species).way != Way::Shark || Some(i) == hunter { continue; }
             let (a, m) = (&mut self.animals[i], &mut self.minds[i]); let k = kind(a.species);
             let Some(g) = self.groups.get(m.group as usize) else { continue };
             let every = 55.0 + 30.0 * m.seed; let t = (c.time + m.seed * 90.0).rem_euclid(every);
@@ -71,11 +79,12 @@ impl Life {
             // Its interest builds: with depth, with blood, and with how hard the world is.
             let deep = (-c.mid.y / 48.0).clamp(0.0, 1.0);
             if let Some(i) = near.filter(|_| !safe && self.time > self.hunt.rest) {
-                self.hunt.interest += c.dt * keen * (0.012 + 0.05 * deep + if c.p.bleeding { 0.12 } else { 0.0 });
+                let white = self.animals[i].species == Species::GreatWhite;
+                self.hunt.interest += c.dt * keen * (0.012 + 0.05 * deep + if c.p.bleeding { 0.12 } else { 0.0 }) * if white { 3.0 } else { 1.0 };
                 if self.hunt.interest >= 1.0 {
                     let a = &self.animals[i];
                     self.hunt = Hunt { stage: Stage::Circle, who: a.id, since: self.time, interest: 0.0, early: None, ..self.hunt };
-                    ev.push(Event::News("Shark circling".into(), Tone::Bad));
+                    ev.push(Event::News(if white { "A great white is circling: get out of the water" } else { "Shark circling" }.into(), Tone::Bad));
                 }
             } else { self.hunt.interest = (self.hunt.interest - c.dt * 0.02).max(0.0); }
             return None;
@@ -104,7 +113,7 @@ impl Life {
             Stage::Warn => {
                 round(a, m, 10.0 - 1.5 * (t / WARN).min(1.0), 5.2);
                 // The first of them, and any in a world made for building, only looks.
-                if t > WARN { next = Some(if c.p.creative || keen <= 0.0 || (self.hunt.round <= 1 && keen <= 1.0) { Stage::Away } else if dist > 6.0 && dist < 16.0 { Stage::Charge } else { Stage::Warn }); if t > WARN + 12.0 { next = Some(Stage::Away); } }
+                if t > WARN { next = Some(if c.p.creative || keen <= 0.0 || (self.hunt.round <= 1 && keen <= 1.0 && !fierce) { Stage::Away } else if dist > 6.0 && dist < 16.0 { Stage::Charge } else { Stage::Warn }); if t > WARN + 12.0 { next = Some(Stage::Away); } }
             }
             Stage::Charge => {
                 let took = run(keen); let ring = (1.0 - t / took).clamp(0.0, 1.0);
@@ -127,7 +136,7 @@ impl Life {
                     ev.push(Event::SharkTurned); ev.push(Event::Sound(Cue::Strike, None, 1.0));
                 } else if ring <= 0.0 {
                     if at.distance(c.mid) < 2.4 { blow = Some(Blow::Shark); ev.push(Event::Splash(c.mid.with_y(c.mid.y.min(0.0)), 0.8)); }
-                    self.away(REST);
+                    self.away(if fierce { REST * 0.35 } else { REST });
                 }
             }
             _ => {

@@ -23,6 +23,14 @@ pub struct Hud {
     pub power: (f32, f32), pub water: (f32, f32), pub food: (f32, f32), pub depth: Option<f32>, pub layer: &'static str,
     pub attack: Option<(f32, f32, f32)>, pub myth: Option<(String, f32)>, pub scope: Option<(String, f32, f32)>, pub yaw: f32, pub sea: &'static str, pub warn: String, pub work: f32, pub can_build: bool, pub first_person: bool, /// By the raft: the store is in reach.
     pub at_home: bool, pub swimming: bool,
+    /// (UX) How the line is done, with keys as `{id}` (progress::keyed); a more exact word once it has stood two minutes, else ""; what it takes (thing, need, have); the sheet it is done on, or "".
+    pub how: String, pub hint: String, pub need: Vec<(Item, u16, u16)>, pub sheet: &'static str,
+    /// (UX) What the hand can hold, in the order the tool key goes round them; and how fast the body is going, m/s.
+    pub tools: Vec<Tool>, pub pace: f32,
+    /// (UX draws it, BOSSES fill it) A boss in the fight: its name, its health 0 to 1, and a word for its phase.
+    pub boss: Option<(String, f32, String)>,
+    /// (COMBAT) A bow or a crossbow in hand: how far it is drawn or wound, 0 to 1.
+    pub aim: Option<f32>,
 }
 /// Said when a sheet that shows it is open.
 #[derive(Clone, Debug)]
@@ -35,7 +43,13 @@ pub struct Chart { /// The player, and the world's square shown.
 #[derive(Clone, Debug)]
 pub struct Sheets { /// How much the bag holds; what is on the bar now; by the raft.
     pub carry: u32, pub bar: [Option<BarSlot>; 9], pub difficulty: crate::input::Difficulty, pub at_home: bool, /// The six chapters: title, goal, why, what it opens.
-    pub arc: Vec<[&'static str; 4]>, pub bag: Vec<(Item, u16)>, pub store: Vec<(Item, u16)>, pub tree: Vec<TreeRow>, pub worn: Vec<String>, pub parts: Vec<PartRow>, pub chapters: ChapterView, pub missions: Vec<MissionView>, pub species: Vec<Species>, pub pages: Vec<String>, pub relics: Vec<(Relic, bool)>, pub fleet: Vec<(VesselId, Option<&'static str>, f32)>, pub chart: Chart, pub offers: Vec<Offer>, pub village: Option<u32>, pub flow: crate::kit::Flow, pub charge: f32, pub fresh: f32, pub oil: f32, pub bio: f32, pub anchored: bool }
+    pub arc: Vec<[&'static str; 4]>, pub bag: Vec<(Item, u16)>, pub store: Vec<(Item, u16)>, pub tree: Vec<TreeRow>, pub worn: Vec<String>, pub parts: Vec<PartRow>, pub chapters: ChapterView, pub missions: Vec<MissionView>, pub species: Vec<Species>, pub pages: Vec<String>, pub relics: Vec<(Relic, bool)>, pub fleet: Vec<(VesselId, Option<&'static str>, f32)>, pub chart: Chart, pub offers: Vec<Offer>, pub village: Option<u32>, pub flow: crate::kit::Flow, pub charge: f32, pub fresh: f32, pub oil: f32, pub bio: f32, pub anchored: bool,
+    /// (UX) The one thing to do next, as the play screen says it: the line, how (keys as `{id}`), what it takes (thing, need, have), and the sheet it is done on or "".
+    pub next: (String, String, Vec<(Item, u16, u16)>, &'static str),
+    /// (MAKING) The recipe book as it stands, the benches in reach and the smelter at hand.
+    pub make: crate::make::MakeView,
+    /// (ENCHANT) Spells known and to be found, the one chosen, what is enchanted.
+    pub spells: crate::enchant::SpellSheet }
 /// What is up over the scene and waits for an answer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Over { Talk(Talk), Card(Card) }

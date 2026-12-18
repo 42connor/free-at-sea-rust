@@ -47,7 +47,8 @@ pub(super) fn hold(a: &mut Animal, m: &mut Mind, prev: Vec3, gap: (f32, f32), ev
     }
     if a.pos.y > c.trough - gap.1 { let top = c.sea(a.pos.x, a.pos.z) - gap.1; if a.pos.y > top { a.pos.y = top; m.vel.y = m.vel.y.min(0.0); } }
     // In a trough over the shallows it is the ground that gives way last.
-    let low = m.bed + gap.0;
+    // A ball of fish knows the bottom only roughly, and keeps the further off it.
+    let low = m.bed + gap.0 + if kind(a.species).way == Way::Ball { 0.3 } else { 0.0 };
     if a.pos.y < low { a.pos.y = low.min((m.bed + 0.05).max(c.sea(a.pos.x, a.pos.z) - gap.1)); m.vel.y = m.vel.y.max(0.0); }
     back
 }
@@ -110,13 +111,15 @@ fn roam(a: &mut Animal, m: &mut Mind, k: &Kind, g: &Group, i: usize, c: &Ctx) {
     let wide = if g.n > 1 { k.apart * 0.62 * (g.n as f32).cbrt() * (0.5 + 0.5 * m.seed) } else { 0.0 };
     let mut to = g.at + vec3(round.cos() * wide, (m.seed - 0.5) * wide + 0.3 * (c.time * 0.4 + m.seed * 40.0).sin(), round.sin() * wide);
     let mut most = k.fast * 0.5 + k.slow;
-    if sp == Species::Turtle {
+    // Mantas in a train, nose to tail.
+    if sp == Species::Manta && g.n > 2 { to = g.at - ahead(g.yaw) * (m.member as f32 * 6.5) + Vec3::Y * (0.6 * (c.time * 0.5 + m.member as f32).sin()); }
+    if matches!(sp, Species::Turtle | Species::Sunfish) {
         // It must breathe: up, to lie with its shell awash, and down.
         m.since += c.dt;
         match m.act {
             0 if m.since > 45.0 + 45.0 * m.seed => { m.act = 1; m.since = 0.0; }
             1 if m.since > 60.0 || a.pos.y > c.sea(a.pos.x, a.pos.z) - 0.4 => { m.act = 2; m.since = 0.0; }
-            2 if m.since > 6.0 => { m.act = 0; m.since = 0.0; }
+            2 if m.since > if sp == Species::Sunfish { 40.0 } else { 6.0 } => { m.act = 0; m.since = 0.0; }
             _ => {}
         }
         if m.act > 0 { to.y = 0.6; }
@@ -133,6 +136,8 @@ fn roam(a: &mut Animal, m: &mut Mind, k: &Kind, g: &Group, i: usize, c: &Ctx) {
     hold(a, m, prev, (k.size * 0.12 + 0.3, if m.act > 0 { 0.08 } else { k.size * 0.12 + 0.15 }), 7, i, c);
     face(a, m, k, c.dt);
     if m.act == 2 { a.pitch += (0.25 - a.pitch) * ease(c.dt, 0.15); }
+    // The sunfish lies on its side at the top, to be warmed and picked clean.
+    if sp == Species::Sunfish && m.act == 2 { a.pitch = 0.0; a.roll += (1.35 - a.roll) * ease(c.dt, 0.5); }
 }
 /// Drifts, and keeps itself up by its own pulse.
 fn jelly(a: &mut Animal, m: &mut Mind, k: &Kind, g: &Group, i: usize, c: &Ctx) {
@@ -151,7 +156,7 @@ fn jelly(a: &mut Animal, m: &mut Mind, k: &Kind, g: &Group, i: usize, c: &Ctx) {
     a.yaw = wrap(a.yaw + c.dt * 0.05 * (m.seed - 0.5));
 }
 /// Lays an animal to the slope it is on.
-fn lie(a: &mut Animal, c: &Ctx) {
+pub(super) fn lie(a: &mut Animal, c: &Ctx) {
     let n = c.solid.land.normal(a.pos.x, a.pos.z);
     if !n.is_finite() || n.y < 0.2 { return; }
     let f = ahead(a.yaw); let r = vec3(-f.z, 0.0, f.x);
@@ -231,7 +236,9 @@ fn seal(a: &mut Animal, m: &mut Mind, k: &Kind, g: &Group, i: usize, c: &Ctx, ev
         let prev = pursue(a, m, a.pos.with_y(top - 0.3), Vec3::ZERO, 2.4, 1.2, c);
         hold(a, m, prev, (0.4, 0.12), 7, i, c);
         let high = a.pos.y > top - 0.6;
-        a.pitch += (if high { 1.25 } else { 0.8 } - a.pitch) * ease(dt, 0.5); a.roll *= 1.0 - ease(dt, 0.4);
+        // A seal hangs upright to look; an otter lies on its back.
+        let (nose, over) = if a.species == Species::Otter { (0.05, 3.0) } else { (if high { 1.25 } else { 0.8 }, 0.0) };
+        a.pitch += (nose - a.pitch) * ease(dt, 0.5); a.roll += (over - a.roll) * ease(dt, 0.4);
         if high {
             a.yaw = wrap(a.yaw + wrap(yaw_of(c.p.eye - a.pos) - a.yaw) * ease(dt, 0.9));
             if m.fear == 0.0 { m.fear = 1.0; m.since = 0.0; ev.push(Event::Splash(a.pos.with_y(top), 0.12)); }
@@ -299,7 +306,7 @@ fn bird(a: &mut Animal, m: &mut Mind, k: &Kind, g: &Group, i: usize, c: &Ctx, sh
             let dry = m.bed > 0.25;
             m.vel = if dry { Vec3::ZERO } else { ahead(a.yaw) * 0.1 };
             a.pos += m.vel * dt;
-            a.pos.y = if dry { m.bed } else { sea } + 0.05;
+            a.pos.y = if dry { m.bed } else { sea.max(m.bed) } + 0.05;
             a.pitch *= 1.0 - ease(dt, 0.3); a.roll *= 1.0 - ease(dt, 0.3); a.stroke *= 1.0 - ease(dt, 0.15);
             if (!night && m.since > 5.0 + 6.0 * m.seed) || a.pos.distance(c.p.pos) < 5.0 { m.act = 0; m.since = -8.0; m.vel = ahead(a.yaw) * 4.0 + Vec3::Y * 3.0; }
             return;

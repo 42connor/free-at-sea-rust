@@ -13,7 +13,7 @@ impl Life {
                 // Under a thing that floats and drifts: they go with it, and scatter if it goes.
                 Way::Reef if g.shelter => match near(g.at) { Some(s) if s.distance(g.at) < 14.0 => g.at = s, _ => g.leave = true },
                 Way::Ball | Way::Roam | Way::Jelly | Way::Seal | Way::Shark => {
-                    let hunter = matches!(g.sp, Species::Tuna | Species::Sailfish);
+                    let hunter = matches!(g.sp, Species::Tuna | Species::Sailfish | Species::Swordfish);
                     let pace = match k.way { Way::Ball => 0.45, Way::Jelly => 0.12, Way::Seal => 0.8, _ => k.slow };
                     let pace = if g.leave { (pace * 2.0).max(1.0).min(k.fast) } else { pace };
                     g.speed += (pace - g.speed) * ease(c.dt, 1.5);
@@ -31,6 +31,9 @@ impl Life {
                     let bed = c.about(g.at.x, g.at.z);
                     let room = if k.way == Way::Ball { shoal::girth(k, g.n) + 0.5 } else { k.size * 0.3 + 0.8 };
                     let mut y = g.until.min(-k.depth.0);
+                    // What lives in the dark comes up with it.
+                    let up = smoothstep(0.3, 0.9, c.scene.night);
+                    if g.sp == Species::Lanternfish { y = lerp(-27.0, -5.0, up); } else if g.sp == Species::GiantSquid { y = lerp(-38.0, -12.0, up); }
                     if let (true, Some(b)) = (hunter, ball) { y = b.y; }
                     // Hunted from under, a ball is driven up against the top.
                     if k.way == Way::Ball && self.many[Species::Tuna.n()] + self.many[Species::Sailfish.n()] > 0 { y = y.max(-5.0); }
@@ -40,7 +43,7 @@ impl Life {
                 Way::Bird => {
                     // Over what is adrift, or over a ball at the top, or about the player.
                     let gull = g.sp == Species::Gull;
-                    let over = if gull { adrift.unwrap_or(c.p.pos) } else { ball.filter(|b| b.distance(c.p.pos) < 120.0).unwrap_or(c.p.pos) };
+                    let over = if gull { adrift.unwrap_or(c.p.pos) } else if g.sp == Species::Albatross && c.p.aboard { c.p.pos - c.p.vel.with_y(0.0).normalize_or_zero() * 14.0 } else { ball.filter(|b| b.distance(c.p.pos) < 120.0).unwrap_or(c.p.pos) };
                     let t = c.time * 0.05 + g.seed * 60.0;
                     let mut to = over + vec3(t.cos(), 0.0, (t * 1.3).sin()) * if gull { 16.0 } else { 10.0 };
                     if g.leave { to = g.at + (g.at - c.p.pos).with_y(0.0).normalize_or(Vec3::X) * 50.0; }

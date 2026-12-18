@@ -133,7 +133,7 @@ impl Grip {
 
 // ── Markup ──
 /// Each thing's own colour: wood is brown, kelp green, a gem sea-blue.
-pub fn tint(i: Item) -> &'static str { match i { Item::Wood => "#d6a673", Item::Scrap => "#b9c6d2", Item::Stone => "#bdb6a6", Item::Shell => "#f3c3b8", Item::Kelp => "#86d08a", Item::Ore => "#e09a63", Item::Pearl => "#f4eefb", Item::Gem => "#6fe0e6", Item::Fish => "#8cc9ee", Item::Fruit => "#ff9a86", Item::Seed => "#dfd58a" } }
+pub fn tint(i: Item) -> &'static str { match i { Item::Wood => "#d6a673", Item::Scrap => "#b9c6d2", Item::Stone => "#bdb6a6", Item::Shell => "#f3c3b8", Item::Kelp => "#86d08a", Item::Ore => "#e09a63", Item::Pearl => "#f4eefb", Item::Gem => "#6fe0e6", Item::Fish => "#8cc9ee", Item::Fruit => "#ff9a86", Item::Seed => "#dfd58a", Item::Iron => "#aeb9c6", Item::Copper => "#e8975c", Item::Plastic => "#9fd6e8", Item::Glass => "#c9f0ee", Item::Rope => "#d9c08a", Item::Cloth => "#cfe3b4", Item::Charcoal => "#8d8a92", Item::Sand => "#ecd9a0", Item::Clay => "#d99a78", Item::Brick => "#e07f5f", Item::Plank => "#e0b684", Item::Cog => "#c7ccd4", Item::Wire => "#f0a868", Item::Circuit => "#8fe0a8", Item::CookedFish => "#f2b56b", Item::Trash => "#a9b3a6", Item::Stew => "#f0a070", #[allow(unreachable_patterns)] _ => "#d8d8d8" } }
 pub fn item(i: Item) -> String { format!("<span class=\"tint\" style=\"--c:{}\">{}</span>", tint(i), icon(&format!("item:{}", i.id()))) }
 pub fn name(i: Item, n: u32) -> &'static str { if n == 1 { i.name() } else { i.plural() } }
 /// A bill as rows: what it takes, what there is, and a bar that fills.

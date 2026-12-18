@@ -187,6 +187,10 @@ pub fn scatter(l: &Land, cx: i32, cz: i32) -> Vec<Placed> {
     if let Some(a) = l.world.ahead().laid.iter().find(|a| a.0 == (cx, cz)) { return a.1.clone(); }
     let Some(mut c) = Chunk::new(l, cx, cz) else { return vec![]; }; big(&mut c); small(&mut c); c.out
 }
+/// Goes over a chunk's growth where it lies ready, each with its place in the list; false if it is not laid yet.
+pub fn laid_each(l: &Land, cx: i32, cz: i32, mut f: impl FnMut(usize, &Placed)) -> bool {
+    let a = l.world.ahead(); let Some(k) = a.laid.iter().find(|k| k.0 == (cx, cz)) else { return false }; for (n, p) in k.1.iter().enumerate() { f(n, p); } true
+}
 /// How far a chunk is from a point on the map (metres; 0 within it).
 fn off(cx: i32, cz: i32, p: Vec2) -> f32 { let o = vec2(cx as f32, cz as f32) * SIDE; (p - p.clamp(o, o + SIDE)).length() }
 /// Lays a little of what will soon be asked for, the nearest first: the same amount of work whatever the machine.
@@ -227,7 +231,7 @@ pub fn standing(l: &Land, cx: i32, cz: i32) -> Vec<Post> {
     let Some(mut c) = Chunk::new(l, cx, cz) else { return vec![]; }; big(&mut c); posts(&c.out)
 }
 fn posts(all: &[Placed]) -> Vec<Post> {
-    let mut out = vec![]; for p in all { let b = bulk(p.kind); if b.is_empty() || p.kind == Scatter::StandingStone { if p.solid > 0.0 { out.push((p.pos, p.solid, p.tall)); } } else { let (s, co) = p.yaw.sin_cos(); for (a, w, r, h) in b { out.push((p.pos + vec3(a * co - w * s, 0.0, a * s + w * co) * p.scale, r * p.scale, h * p.scale)); } } }
+    let mut out = vec![]; for (n, p) in all.iter().enumerate() { let b = bulk(p.kind); if b.is_empty() || p.kind == Scatter::StandingStone { if p.solid > 0.0 { out.push((p.pos, p.solid, p.tall, n as u32)); } } else { let (s, co) = p.yaw.sin_cos(); for (a, w, r, h) in b { out.push((p.pos + vec3(a * co - w * s, 0.0, a * s + w * co) * p.scale, r * p.scale, h * p.scale, n as u32)); } } }
     out
 }
 

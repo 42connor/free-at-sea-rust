@@ -58,6 +58,14 @@ pub static SPECS: [PartSpec; PartId::COUNT] = [
     PartSpec { id: PartId::Pump, label: "Sump pump", about: "An electric pump on a room's floor, its hose out through the wall: the sea out of a room shut in under the water, 2 m³ a second, for 1 kWh a day", slot: Slot::Fill, walk: Walk::Stop, group: Group::Live, kg: 140.0, m3: 0.15, seals: false, power: -1.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Standard"], plan: "pump" },
     PartSpec { id: PartId::Chest, label: "Chest", about: "A lidded sea chest: what is stowed in one is to hand at them all", slot: Slot::Fill, walk: Walk::Stop, group: Group::Fit, kg: 60.0, m3: 0.2, seals: false, power: 0.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Standard"], plan: "" },
     PartSpec { id: PartId::Plinth, label: "Plinth", about: "A stone stand for what a legend leaves behind: shown here, it lends its power to the base", slot: Slot::Fill, walk: Walk::Stop, group: Group::Fit, kg: 260.0, m3: 0.12, seals: false, power: 0.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Standard"], plan: "" },
+    PartSpec { id: PartId::Smelter, label: "Smelter", about: "A small furnace of stone and fired sand: load it, feed it wood or charcoal, and it works on while you are away. Scrap and ore to iron and copper, sand to glass, clay to brick", slot: Slot::Fill, walk: Walk::Stop, group: Group::Fit, kg: 900.0, m3: 0.6, seals: false, power: 0.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Standard"], plan: "" },
+    PartSpec { id: PartId::Craftbench, label: "Crafting table", about: "An iron-topped bench with a vice, a lathe and a rack of files: everything the workbench makes, and what wants metal, glass and gears", slot: Slot::Fill, walk: Walk::Stop, group: Group::Fit, kg: 180.0, m3: 0.12, seals: false, power: 0.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Standard"], plan: "" },
+    PartSpec { id: PartId::Stove, label: "Stove", about: "A brick range with an iron plate and a flue: fish cooked on it feeds nearly twice as much, and it warms whoever stands by", slot: Slot::Fill, walk: Walk::Stop, group: Group::Fit, kg: 420.0, m3: 0.3, seals: false, power: 0.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Standard"], plan: "" },
+    PartSpec { id: PartId::Barrel, label: "Rain barrel", about: "A coopered barrel under a funnel of plank: 40 litres of rain on the average day, under open sky", slot: Slot::Fill, walk: Walk::Stop, group: Group::Live, kg: 70.0, m3: 0.25, seals: false, power: 0.0, water: 0.04, food: 0.0, needs: "sky", sleeps: 0, styles: &["Standard"], plan: "" },
+    PartSpec { id: PartId::Signal, label: "Signal fire", about: "An iron basket of charcoal on a stone foot: lit from dusk, seen from far off, and nothing that walks the dark comes near", slot: Slot::Fill, walk: Walk::Stop, group: Group::Fit, kg: 160.0, m3: 0.08, seals: false, power: 0.0, water: 0.0, food: 0.0, needs: "sky", sleeps: 0, styles: &["Standard"], plan: "" },
+    PartSpec { id: PartId::Brickwall, label: "Brick wall", about: "Fired brick laid in courses, 3 m to the plate: it stands where boards would go in a storm", slot: Slot::Edge, walk: Walk::Stop, group: Group::Build, kg: 640.0, m3: 0.35, seals: true, power: 0.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Red brick","Whitewashed"], plan: "" },
+    PartSpec { id: PartId::Ironrail, label: "Iron rail", about: "Wrought bars between cast posts, a metre high", slot: Slot::Edge, walk: Walk::Stop, group: Group::Build, kg: 45.0, m3: 0.02, seals: false, power: 0.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Standard"], plan: "" },
+    PartSpec { id: PartId::Fence, label: "Fence", about: "Split posts and three rails of timber, a metre high: set it on the earth or along a deck, and lay another on it to raise it", slot: Slot::Edge, walk: Walk::Stop, group: Group::Build, kg: 28.0, m3: 0.02, seals: false, power: 0.0, water: 0.0, food: 0.0, needs: "", sleeps: 0, styles: &["Post and rail"], plan: "" },
 ];
 
 /// One bill a style, in the order of the part's styles; a single one is for them all.
@@ -117,6 +125,14 @@ pub fn prices(id: PartId) -> &'static [&'static [(Item, u16)]] {
         PartId::Pump => &[&[(Item::Scrap, 2), (Item::Ore, 1)]],
         PartId::Chest => &[&[(Item::Wood, 3)]],
         PartId::Plinth => &[&[(Item::Stone, 4), (Item::Shell, 2)]],
+        PartId::Smelter => &[&[(Item::Stone, 6), (Item::Sand, 4)]],
+        PartId::Craftbench => &[&[(Item::Plank, 4), (Item::Iron, 3), (Item::Rope, 1)]],
+        PartId::Stove => &[&[(Item::Brick, 4), (Item::Iron, 2)]],
+        PartId::Barrel => &[&[(Item::Plank, 4), (Item::Iron, 1)]],
+        PartId::Signal => &[&[(Item::Stone, 3), (Item::Iron, 2), (Item::Charcoal, 2)]],
+        PartId::Brickwall => &[&[(Item::Brick, 4)], &[(Item::Brick, 4), (Item::Shell, 1)]],
+        PartId::Ironrail => &[&[(Item::Iron, 1)]],
+        PartId::Fence => &[&[(Item::Wood, 1)]],
     }
 }
 

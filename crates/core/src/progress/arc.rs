@@ -108,3 +108,46 @@ pub(super) static GOALS: &[Goal] = &[
 ];
 /// Renown's names, and where each begins. A record of what has been done: it opens nothing and is never spent.
 pub(super) static RANKS: [(u32, &str); 8] = [(0, "Castaway"), (25, "Deckhand"), (75, "Able hand"), (150, "Boatswain"), (300, "Mate"), (600, "Skipper"), (1000, "Pilot"), (1600, "Surveyor of the sea")];
+
+/// Where the next thing is, for a mark on the compass: the raft, or the nearest thing lying about that gives an item
+/// (and what to call it), or the nearest page.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Seek { #[default] Nothing, Home, Find(crate::items::Item, &'static str), Page }
+use crate::items::Item as I;
+/// For each step of each chapter, in the order of `CHAPTERS`: how it is done, what to say when it has stood for two
+/// minutes, and where it is. A key is written `{id}`, an id of the player's own bindings: whoever shows it puts the key in.
+pub(super) static HOW: [&[(&str, &str, Seek)]; 6] = [
+    &[
+        ("Driftwood, crates and scrap float round your raft. Step off the deck, swim to one with {ahead}, look at it and press {use}", "The dot in the middle of the screen is your hand. When it is on something you can take, the words beside it name the key. Scrap and drums want the mouse button held down", Seek::Find(I::Wood, "Driftwood")),
+        ("Stand on your raft and press {bench} for the workbench. Pick anything marked Ready now and press Make it", "The workbench only opens what you can pay for. What a thing takes is listed under it, with what you are short of in red", Seek::Home),
+        ("With a fish or a fruit in the bag, press {eat}", "Fruit hangs on the trees behind the beach, by day. A net or a spear from the workbench takes fish", Seek::Nothing),
+        ("After dusk, stand on your raft, look at the bunk and press {use}", "The dial at the top left is the day: the dot goes round with the sun. The bunk will not have you before dusk", Seek::Home),
+    ],
+    &[
+        ("Stand on your raft, press {bench}, pick the shell-glass mask and press Make it", "It takes 3 shells and a kelp, and the knife comes before it", Seek::Home),
+        ("Swim out until the bottom drops away, look down and hold {down} to dive. Come up with {up} before the ring runs out", "The number at the bottom left is how deep you are, and the ring beside it is your breath. If the bottom is nearer than 10 m, swim further from the land", Seek::Nothing),
+        ("Oysters sit on the reef shelf, 10 to 25 m down. Dive to one, look at it and hold the mouse button to pry it open", "Not every oyster has a pearl, but each empty one makes the next more likely. Stow the shells at the raft with {stow} when the bag fills", Seek::Find(I::Pearl, "Oysters")),
+    ],
+    &[
+        ("By day, board your skiff with {use} or swim to the island, and walk up the beach. Be back in the water or on a deck before dusk", "The dial at the top left shows the day. Start back when the dot nears the orange: Home is marked on the compass", Seek::Find(I::Stone, "The beach")),
+        ("Fruit from the trees behind the beach leaves seeds. Ashore, open the bag with {pack}, pick the seed and press Plant one here", "Pick fruit with {use} until a seed comes with it. Stand on open ground when you plant", Seek::Find(I::Fruit, "Fruit trees")),
+        ("Stand on your raft, press {bench} and make the torch: 1 driftwood and 1 kelp. Then {light} lights it", "Kelp grows up from the seabed in green beds. Dive to it and hold the mouse button on a stalk", Seek::Home),
+    ],
+    &[
+        ("Ashore, press {tool} until the shovel is in hand. Look at the ground by your feet and hold the mouse button", "Dig a slope or steps as you go down, so that you can walk out again. The line here counts the metres", Seek::Find(I::Stone, "The beach")),
+        ("The shovel stops at the stone. Make the pick at the workbench, take it in hand with {tool}, and hold the mouse button on the stone", "The pick takes 2 driftwood, 2 scrap and a stone. Keep cutting steps: a straight shaft is hard to climb", Seek::Nothing),
+        ("Look for a dark opening in a cliff or a rock face and walk in, or keep digging in the deep rock until you break through into one", "A lit torch or lamp helps: {light}. Caves are commonest below 24 m", Seek::Nothing),
+        ("Make the rock drill at the workbench, take it in hand with {tool}, and drill the ore rock between 24 m and 50 m under the ground", "Aquamarine shows as sea-blue in the rock, mostly just above the bedrock and in cave walls", Seek::Nothing),
+    ],
+    &[
+        ("Stand on your raft and press {bench}. Make the deck locker, then the harbour tug", "The tug takes 5 scrap and 4 driftwood. Drums and plate adrift are scrap", Seek::Home),
+        ("Press {boats} and bring the tug alongside, board her with {use} and fill her with {refuel}. Open the chart with {chart}, pick a sea, and steer for it", "{ahead} and {back} are the throttle, {left} and {right} the wheel. The chart says how far one tank takes her", Seek::Home),
+        ("Make the seaplane at the workbench, bring her alongside with {boats} and board with {use}. Hold {ahead} and {run} to gather speed, then {up} to lift off", "She needs open water ahead of her. {down} brings her down again, gently", Seek::Home),
+        ("A sea is charted as you cross into it. The chart, {chart}, shows the ones you know of: go out past them", "Some show themselves only by night, in fog, or in a storm. The far ones are too far for one tank: fly", Seek::Nothing),
+    ],
+    &[
+        ("Pages lie in the scrap round the wreck on the seabed, at the old camp behind the first trees, and in bottles on the tide line. Look at one and press {use}", "The logbook, {guide}, lists the pages by where they are found, and how many are still missing from each place", Seek::Page),
+        ("Look straight at an animal from close by and it is entered. Through the telescope, held up with {scope}, it is entered from 400 m off", "The logbook, {guide}, says where each one not yet seen lives, and how deep", Seek::Nothing),
+        ("Make the radio mast at the workbench. Press {parts}, put the mast on the bar, and set it on a deck of your raft with open sky over it", "The mast takes 3 scrap and a shell to learn. It will not go under a roof", Seek::Home),
+    ],
+];

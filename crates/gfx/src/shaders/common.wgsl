@@ -20,6 +20,8 @@ struct Globals {
   wakes: array<vec4f, 32>,  // pairs: (x, z, yaw, speed), (width, 0, 0, 0); 16
   ripples: array<vec4f, 16>,// (x, z, age, strength)
   dry: array<vec4f, 16>,    // pairs: min, max; 8
+  holes: array<vec4f, 16>,  // added by SEA: dry dug space below the sea's level, spheres (x, y, z, radius)
+  hole_n: vec4f,            // how many of them, and 1 when the eye is in one
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var shadow_map: texture_depth_2d_array;

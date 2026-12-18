@@ -114,7 +114,7 @@ impl View {
             }
             if v.airborne { if up < 12.0 { self.spray.wash(at, v.yaw, half, s.beam.max(half * 0.6), 60.0 * (1.0 - up / 12.0), dt); } }
             else if s.hovers { self.spray.wash(at, v.yaw, half, s.beam * 0.5, 14.0 * v.throttle.abs() + v.speed.abs() * 4.0, dt); }
-            else if v.speed.abs() > 2.0 { self.spray.hull(at, v.yaw, v.speed, half, s.beam, dt); }
+            else if v.speed.abs() > 2.0 && !s.rolls { self.spray.hull(at, v.yaw, v.speed, half, s.beam, dt); }
             // What burns oil smokes: more when she is worked.
             if s.drive == vessel::Drive::Liquid && !v.moored && v.fuel > 0.0 && !v.airborne {
                 let tug = v.id == VesselId::Tug;

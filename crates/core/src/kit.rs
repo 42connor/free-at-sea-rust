@@ -12,14 +12,19 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 mod aim;
 mod drones;
+mod earth;
 mod flow;
 mod hand;
 mod index;
+#[cfg(test)]
+mod played;
 mod shape;
 mod table;
 #[cfg(test)]
 mod tests;
 mod touch;
+pub use earth::clear_growth;
+pub use hand::wooden;
 pub const CELL: f32 = 1.5;
 pub const RISE: f32 = 3.0;
 /// A deck's planks over the still water, for a raft of pontoons.

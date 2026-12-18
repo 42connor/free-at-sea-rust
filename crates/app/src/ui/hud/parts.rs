@@ -63,7 +63,7 @@ pub(super) const GOAL_KEY: &str = "Comma";
 /// Words are being typed somewhere: keys are not ours.
 fn typing(e: &KeyboardEvent) -> bool { e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).is_some_and(|t| t.matches("input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select").unwrap_or(false)) }
 /// The one line that says what to do next and why; under it, the goals, folded away until one moves on or it is pressed.
-pub(super) struct Goal { el: Show, line: Txt, why: Txt, why_on: Cls, mission: Show, m_title: Txt, m_step: Txt, m_n: Txt, list: HtmlElement, open: bool, flip: Rc<Cell<bool>>, shown: Rc<Cell<bool>>, free: Rc<Cell<bool>>, key: Show, is_open: Cls, said: Attr, was: Vec<GoalView>, hold: f32, fresh: f32, seen: bool }
+pub(super) struct Goal { el: Show, line: Txt, why: Txt, why_on: Cls, how: HtmlElement, how_on: Show, how_was: String, need: HtmlElement, need_on: Show, need_was: Vec<(Item, u16, u16)>, hint: HtmlElement, hint_on: Show, hint_was: String, press: HtmlElement, mission: Show, m_title: Txt, m_step: Txt, m_n: Txt, list: HtmlElement, open: bool, flip: Rc<Cell<bool>>, shown: Rc<Cell<bool>>, free: Rc<Cell<bool>>, key: Show, is_open: Cls, said: Attr, was: Vec<GoalView>, hold: f32, fresh: f32, seen: bool }
 impl Goal {
     pub fn new(p: &HtmlElement) -> Self {
         let e = add(p, "div", "goal");
@@ -71,7 +71,10 @@ impl Goal {
         add_html(&b, "span", "goal-ic", &icon("goal"));
         let w = add(&b, "span", "goal-w");
         let line = add(&w, "span", "goal-line");
+        let how = add(&w, "span", "goal-how");
+        let need = add(&w, "span", "goal-need num");
         let why = add(&w, "span", "goal-why");
+        let hint = add(&w, "span", "goal-hint"); attr(&hint, "role", "status");
         let key = add_text(&b, "kbd", "key goal-key", &key_name(GOAL_KEY)); attr(&key, "aria-hidden", "true");
         attr(&b, "aria-keyshortcuts", ",");
         add_html(&b, "span", "goal-more", "<svg class=\"ic\" viewBox=\"-11 -11 22 22\" aria-hidden=\"true\"><path d=\"M-6-3L0 3L6-3\"/></svg>");
@@ -91,7 +94,7 @@ impl Goal {
                 if !e.repeat() { f.set(!f.get()); }
             });
         }
-        Self { el: Show::new(&e), line: Txt::new(&line), why: Txt::new(&why), why_on: Cls::new(&e, "whys"), mission: Show::new(&m), m_title: Txt::new(&m_title), m_step: Txt::new(&m_step), m_n: Txt::new(&m_n), list, open: false, flip, shown, free, key: Show::new(&key), is_open: Cls::new(&e, "open"), said: Attr::new(&b, "aria-expanded"), was: vec![], hold: 0.0, fresh: 0.0, seen: false }
+        Self { how_on: Show::new(&how), how, how_was: String::new(), need_on: Show::new(&need), need, need_was: vec![], hint_on: Show::new(&hint), hint, hint_was: String::new(), press: b.clone(), el: Show::new(&e), line: Txt::new(&line), why: Txt::new(&why), why_on: Cls::new(&e, "whys"), mission: Show::new(&m), m_title: Txt::new(&m_title), m_step: Txt::new(&m_step), m_n: Txt::new(&m_n), list, open: false, flip, shown, free, key: Show::new(&key), is_open: Cls::new(&e, "open"), said: Attr::new(&b, "aria-expanded"), was: vec![], hold: 0.0, fresh: 0.0, seen: false }
     }
     pub fn open(&mut self, on: bool) { self.open = on; self.hold = 0.0; }
     /// Whether the readouts are up: the key is only theirs then.
@@ -102,14 +105,22 @@ impl Goal {
         // Pressed while a step's tick holds it open, it shuts.
         if self.flip.take() { let on = !self.is_open.get(); self.open(on); }
         self.el.set(!h.line.is_empty() || h.mission.is_some() || !h.goals.is_empty());
-        if self.line.set(&h.line) { self.fresh = 14.0; }
+        // The next thing slides in; how it is done stands under it always, and why for a while or when asked.
+        if self.line.set(&h.line) { self.fresh = 14.0; if self.seen { replay(&self.press, "next"); } }
         self.why.set(&h.why);
         self.fresh = (self.fresh - dt).max(0.0);
-        self.why_on.set(!h.why.is_empty() && (s.hints || self.fresh > 0.0 || self.open));
+        self.why_on.set(!h.why.is_empty() && (self.fresh > 0.0 || self.open || h.how.is_empty() && s.hints));
+        if fresh || self.how_was != h.how { self.how_was.clone_from(&h.how); set_html(&self.how, &keyed_html(s, &h.how)); self.how_on.set(!h.how.is_empty()); }
+        if fresh || self.hint_was != h.hint { self.hint_was.clone_from(&h.hint); set_html(&self.hint, &format!("{}<span>{}</span>", icon("info"), keyed_html(s, &h.hint))); if self.hint_on.set(!h.hint.is_empty()) && !h.hint.is_empty() { replay(&self.hint, "drop-in"); } }
+        if self.need_was != h.need {
+            self.need_was.clone_from(&h.need);
+            let t: String = h.need.iter().map(|&(i, need, have)| format!("<span class=\"{}\">{}{} <b>{}</b> of {need}</span>", if have >= need { "met" } else { "short" }, icon(&format!("item:{}", i.id())), if need == 1 { i.name() } else { i.plural() }, have.min(999))).collect();
+            set_html(&self.need, &t); self.need_on.set(!h.need.is_empty());
+        }
         if self.was != h.goals {
             // A step done opens the list for a moment, to be seen ticked.
             let moved = self.seen && self.was.len() == h.goals.len() && self.was.iter().zip(&h.goals).any(|(a, b)| a.label == b.label && (b.done > a.done || b.met && !a.met));
-            if moved { self.hold = 5.0; }
+            if moved { self.hold = 5.0; replay(&self.el.el, "ticked"); }
             self.seen = true;
             let mut t = String::new();
             for g in &h.goals {
@@ -239,9 +250,11 @@ impl Aim {
             (Some(_), Some(p)) if p.act == Act::Place => if p.no.is_empty() { "k-place" } else { "k-bad" },
             (Some(_), _) => "k-build",
             (_, Some(p)) if matches!(p.act, Act::Use | Act::Take | Act::Upgrade) => if p.no.is_empty() { "k-use" } else { "k-no" },
+            // (COMBAT) A bow or a crossbow in hand: the mark is up, and its ring fills as it is drawn or wound.
+            _ if h.aim.is_some() => "k-use",
             _ => "",
         });
-        let w = unit(p.map_or(0.0, |p| p.work).max(h.work));
+        let w = unit(p.map_or(0.0, |p| p.work).max(h.work).max(h.aim.unwrap_or(0.0)));
         self.busy.set(w > 0.01); self.work.num(w, 100.0);
         self.bite.set(h.attack.is_some());
         if let Some((ring, a, b)) = h.attack {
@@ -311,7 +324,7 @@ impl Vitals {
 
 type Slots = Vec<Option<(BarSlot, u16, bool)>>;
 /// Nine parts to hand; when one is held, what it is, what it costs, which way it faces and why it will not go there.
-pub(super) struct BarUi { show: Show, idle: Cls, slots: Vec<SlotUi>, hand: Hand, tool: Show, tool_ic: Html, tool_key: Txt, tool_name: Attr, pics: HashMap<String, String>, was: Slots }
+pub(super) struct BarUi { tip: Show, show: Show, idle: Cls, slots: Vec<SlotUi>, hand: Hand, tool: Show, tool_ic: Html, tool_key: Txt, tool_name: Attr, pics: HashMap<String, String>, was: Slots }
 struct SlotUi { el: HtmlElement, on: Cls, pic: Html, n: Txt, few: Cls, locked: Cls, empty: Cls, paint: Var, painted: Cls, label: Attr, pressed: Attr }
 struct Hand { show: Show, label: Txt, turn: Var, paint: Txt, swatch: Var, why: Txt, refused: Show, cost: HtmlElement, was: Vec<(Item, u16, u16)>, keys: Show, made: bool }
 impl BarUi {
@@ -329,14 +342,17 @@ impl BarUi {
             let o = out.clone(); on_click(&b, move || o.borrow_mut().push(Out::Act(Act::Bar(n))));
             SlotUi { on: Cls::new(&b, "on"), pic: Html::new(&pic), n: Txt::new(&c), few: Cls::new(&b, "few"), locked: Cls::new(&b, "locked"), empty: Cls::new(&b, "empty"), paint: Var::new(&b, "--paint"), painted: Cls::new(&b, "painted"), label: Attr::new(&b, "aria-label"), pressed: Attr::new(&b, "aria-pressed"), el: b }
         }).collect();
-        Self { show: Show::new(&e), idle: Cls::new(&e, "idle"), slots, hand, tool_ic: Html::new(&tool_ic), tool_key: Txt::new(&tool_key), tool_name: Attr::new(&tool, "aria-label"), tool: Show::new(&tool), pics: HashMap::new(), was: vec![] }
+        // (UX) With nothing in hand, what the row of pictures is and how one is taken.
+        let tip = add(&e, "div", "hand-keys bar-tip");
+        Self { tip: Show::new(&tip), show: Show::new(&e), idle: Cls::new(&e, "idle"), slots, hand, tool_ic: Html::new(&tool_ic), tool_key: Txt::new(&tool_key), tool_name: Attr::new(&tool, "aria-label"), tool: Show::new(&tool), pics: HashMap::new(), was: vec![] }
     }
     pub fn picture(&mut self, id: &str, url: &str) { if url.starts_with("data:image/") || url.starts_with("blob:") { self.pics.insert(id.into(), url.into()); self.was.clear(); } }
     pub fn frame(&mut self, h: &Hud, s: &Settings, fresh: bool) {
         let bar = h.bar.as_ref().filter(|_| h.can_build && h.dials.is_none());
         self.show.set(bar.is_some());
-        if fresh { self.tool_key.set(&key_of(s, "tool")); self.hand.keys(s); }
+        if fresh { self.tool_key.set(&key_of(s, "tool")); self.hand.keys(s); set_html(&self.tip.el, &format!("<span>{}Take a part to build with</span><span>{}Every part</span>", key_cap(s, "digits"), key_cap(s, "parts"))); }
         let Some(b) = bar else { return };
+        self.tip.set(s.hints && b.at < 0 && b.slots.iter().any(|v| v.is_some()));
         self.tool.set(h.tool.is_some());
         if let Some(t) = h.tool { if self.tool_ic.set(t.id(), || icon(&format!("tool:{}", t.id()))) { self.tool_name.set(&format!("In hand: {}", t.id())); } }
         self.idle.set(b.at < 0);
@@ -362,6 +378,7 @@ impl BarUi {
             let c = PAINTS.get(slot.paint as usize).and_then(|p| p.1);
             u.painted.set(c.is_some());
             if let Some(c) = c { u.paint.set(&rgb(c)); }
+            attr(&u.el, "title", fas_core::kit::spec(slot.id).label);
             u.label.set(&format!("{}: {}{}", n + 1, fas_core::kit::spec(slot.id).label, if !open { ", locked".into() } else if can > 99 { String::new() } else { format!(", {can} can be made") }));
         }
         self.was.clone_from(&b.slots);
@@ -391,7 +408,7 @@ impl Hand {
         self.label.set(b.label.trim_end_matches(" · ")); self.turn.num(b.turn as f32 * 90.0, 1.0);
         let (name, c) = PAINTS.get(slot.paint as usize).copied().unwrap_or(PAINTS[0]);
         if self.paint.set(name) { self.swatch.set(&c.map_or("transparent".into(), rgb)); }
-        let no = if open { b.refusal } else { "Learn this one at the workbench" };
+        let locked; let no = if open { b.refusal } else { locked = fas_core::progress::node(fas_core::kit::spec(slot.id).plan).map_or_else(|| "Make its plan at the workbench first".to_string(), |n| format!("Make {} at the workbench first", n.name)); locked.as_str() };
         // Not twice: the prompt by the mark says it too.
         self.refused.set(!no.is_empty() && no != said);
         if !no.is_empty() { self.why.set(no); }

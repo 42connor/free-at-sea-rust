@@ -35,6 +35,10 @@ static WALLS: [Sh; 1] = [bx(H - WALL, H + WALL, 0.0, RISE, -H, H)];
 static PANE: [Sh; 1] = [bx(H - 0.04, H + 0.04, 0.0, RISE, -H, H)];
 static DOOR: [Sh; 4] = jambs(RISE);
 static RAIL: [Sh; 1] = [bx(H - 0.06, H + 0.06, 0.0, 1.0, -H, H)];
+/// A fence one, two and three high.
+static FENCE: [[Sh; 1]; 3] = [[bx(H - 0.07, H + 0.07, 0.0, 1.0, -H, H)], [bx(H - 0.07, H + 0.07, 0.0, 2.0, -H, H)], [bx(H - 0.07, H + 0.07, 0.0, RISE, -H, H)]];
+/// The most a fence stands in its own cell: past that the next goes in the cell over it.
+pub const FENCE_HIGH: u8 = 3;
 static GATE: [Sh; 3] = [bx(H - 0.06, H + 0.06, 0.0, 1.0, -H, -DOOR_HALF), bx(H - 0.06, H + 0.06, 0.0, 1.0, DOOR_HALF, H), leaf(bx(H - 0.03, H + 0.03, 0.1, 0.95, -DOOR_HALF, DOOR_HALF))];
 static BLOCK: [Sh; 1] = [mid(CELL, CELL, RISE)];
 static ROOF: [Sh; 1] = [Sh { lo: Vec3::new(-H, 0.0, -H), hi: Vec3::new(H, ROOF_RISE + 0.1, H), ramp: Some((ROOF_RISE + 0.1, 0.1, 0.3)), leaf: false }];
@@ -114,7 +118,18 @@ pub fn shape(id: PartId) -> &'static [Sh] {
         Pump => &PUMP,
         Chest => &CHEST,
         Plinth => &PLINTH,
+        Smelter | Stove => &MACHINE,
+        Craftbench => &BENCHTOP,
+        Barrel | Signal => &PUMP,
+        Brickwall => &WALLS,
+        Ironrail => &RAIL,
+        Fence => &FENCE[0],
     }
+}
+
+/// A part's solid as it stands: a fence is as high as it has been laid.
+pub fn shape_of(p: &super::Part) -> &'static [Sh] {
+    if p.id == PartId::Fence { &FENCE[(p.mark.clamp(1, FENCE_HIGH) - 1) as usize] } else { shape(p.id) }
 }
 
 /// A way turned `k` quarters as a part is: +x, then +z, -x, -z.

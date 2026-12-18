@@ -19,6 +19,8 @@ pub struct Eye {
     pub back: f32, dist: f32, wide: f32, bank: f32, pull: f32,
     /// How fast the view turns, eased: the hand lags by it.
     pub turning: (f32, f32), angles: (f32, f32), pub sway: f32,
+    /// Metres the view behind has yet to make up of a leap or a drop, so that the body is seen to leave the ground; and how high the feet were.
+    lag: f32, was: Option<f32>,
 }
 /// 1 at the bare eye to `power` with the glass up: even in how many times larger.
 pub fn magnified(up: f32, power: f32) -> f32 { power.max(1.0).powf(smoothstep(AT_EYE, 1.0, up)) }
@@ -34,6 +36,10 @@ impl Eye {
         let third = g.third && b.mode != Mode::Asleep;
         self.back = (self.back + if third { dt } else { -dt } / BLEND).clamp(0.0, 1.0);
         self.sway += (if b.mode == Mode::Foot && b.floor.is_some() { (b.pace / 3.0).clamp(0.0, 1.0) } else { 0.0 } - self.sway) * ease(dt, 0.12);
+        // Behind the body the view follows a jump late, and a step or a deck's heave softly.
+        let air = b.mode == Mode::Foot && b.floor.is_none() && !b.climbing();
+        if let Some(y) = self.was { let dy = b.pos.y - y; self.lag = if !dy.is_finite() || dy.abs() > 2.5 || b.mode != Mode::Foot { 0.0 } else { (self.lag - dy).clamp(-1.4, 1.0) }; }
+        self.was = Some(b.pos.y); self.lag *= 1.0 - ease(dt, if air { 0.55 } else { 0.14 });
         let d = dt.max(1e-3);
         let to = ((wrap(b.yaw - self.angles.0) / d).clamp(-6.0, 6.0), ((b.pitch - self.angles.1) / d).clamp(-6.0, 6.0));
         self.angles = (b.yaw, b.pitch);
@@ -55,7 +61,7 @@ impl Eye {
     fn mark(&self, g: &Game) -> (Vec3, f32) {
         match g.helm().and_then(|n| g.fleet.boats.get(n as usize)) {
             Some(v) => { let s = vessel::spec(v.id); (v.pos + Vec3::Y * (s.deck + 1.2 + s.length * 0.06) + ahead(v.yaw) * (v.speed * 0.25).clamp(-4.0, 4.0), (s.length * 1.35 + 3.0) * self.pull.max(1.0)) }
-            None => (g.body.pos + Vec3::Y * if g.body.wet { 0.9 } else { 1.45 } + vec3(-g.body.yaw.sin(), 0.0, g.body.yaw.cos()) * 0.35, 3.4),
+            None => (g.body.pos + Vec3::Y * (self.lag + if g.body.wet { 0.9 } else { 1.45 }) + vec3(-g.body.yaw.sin(), 0.0, g.body.yaw.cos()) * 0.35, 3.4),
         }
     }
     fn room(&self, g: &Game) -> f32 {

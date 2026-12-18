@@ -44,5 +44,5 @@ impl Solid<'_> {
         match (a, b) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) }
     }
     /// Whether the sea is at a point: under the surface, and not in a dry room.
-    pub fn wet(&self, p: Vec3) -> bool { p.y < self.water.height(p.x, p.z) && !self.works.dry(p) && !self.land.solid(p) }
+    pub fn wet(&self, p: Vec3) -> bool { p.y < self.water.height(p.x, p.z) && !self.works.dry(p) && !self.land.solid(p) && self.land.sea_at(p) }
 }

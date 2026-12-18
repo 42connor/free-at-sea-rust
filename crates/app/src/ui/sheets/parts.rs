@@ -26,13 +26,18 @@ fn detail(s: &State, d: &Sheets, r: &PartRow) -> String {
     let styles = if p.styles.len() > 1 { format!("<div class=\"pickline\"><span>Style</span><div class=\"chips wrap\" role=\"radiogroup\" aria-label=\"Style\">{}</div></div>", p.styles.iter().enumerate().map(|(n, t)| format!("<button type=\"button\" class=\"tag\" role=\"radio\" aria-checked=\"{}\" data-do=\"t-style:{n}\" data-k=\"t-style:{n}\">{}</button>", n as u8 == style, esc(t))).collect::<String>()) } else { String::new() };
     let paints = format!("<div class=\"pickline\"><span>Paint</span><div class=\"paints\" role=\"radiogroup\" aria-label=\"Paint\">{}</div></div>", PAINTS.iter().enumerate().map(|(n, (t, c))| format!("<button type=\"button\" class=\"paint{}\" role=\"radio\" aria-checked=\"{}\" aria-label=\"{t}\" title=\"{t}\" style=\"--c:{}\" data-do=\"t-paint:{n}\" data-k=\"t-paint:{n}\"></button>", if c.is_none() { " own" } else { "" }, n as u8 == s.parts.paint, c.map_or("transparent".into(), |c| format!("rgb({:.0} {:.0} {:.0})", c[0] * 255.0, c[1] * 255.0, c[2] * 255.0)))).collect::<String>());
     let bar = match r.locked {
-        Some(w) => format!("<div class=\"why-not\">{}<p>{}</p>{}</div>", icon("lock"), esc(&waits(w)), button("main", &format!("t-node:{w}"), "Show me")),
+        Some(w) => format!("<div class=\"why-not\">{}<p>{}</p>{}</div>", icon("lock"), esc(&how_had(d, w)), button("main", &format!("t-node:{w}"), "Show me at the workbench")),
         None => format!("{styles}{paints}{}<p class=\"pickline\"><span>Put it on the bar</span></p>", bill(&kit::cost(r.id, style), |i| have(d, i))),
     };
     format!("<div class=\"detail\" data-k=\"detail\"><header><span class=\"shot big\">{}</span><div><h3 class=\"display\">{}</h3><p>{}</p></div></header><ul class=\"does\">{does}</ul>{bar}</div>", picture(&s.pics, &format!("part:{id}")), esc(p.label), esc(p.about))
 }
 fn bar(s: &State, d: &Sheets, live: bool) -> String {
     format!("<div class=\"mybar\" role=\"group\" aria-label=\"Your bar\">{}</div>", (0..BAR).map(|n| { let on = d.bar[n]; format!("<button type=\"button\" class=\"spot{}\" data-do=\"t-put:{n}\" data-k=\"t-put:{n}\" data-spot=\"{n}\" aria-label=\"Place {} of the bar{}\"{}>{}<b class=\"num\">{}</b></button>", if on.is_some() { " full" } else { "" }, n + 1, on.map_or(String::new(), |b| format!(", {}", part(b.id).label)), if live || on.is_some() { "" } else { " disabled" }, on.map_or_else(String::new, |b| picture(&s.pics, &format!("part:{}", b.id.id()))), n + 1) }).collect::<String>())
+}
+/// (UX) In a line, how the thing a node opens is had: its name, what comes first, what it takes.
+fn how_had(d: &Sheets, node: &str) -> String {
+    use fas_core::progress::{self, NodeState};
+    match progress::node(node) { Some(n) => format!("{}. {}", n.name, progress::getting(n, |id| d.tree.iter().any(|r| r.node.id == id && r.state == NodeState::Learned))), None => waits(node) }
 }
 pub fn html(s: &State, d: &Sheets) -> String {
     let rows: Vec<&PartRow> = d.parts.iter().filter(|r| matches(s, r)).collect();
@@ -85,7 +90,17 @@ pub fn boats(s: &State, d: &Sheets) -> String {
         let drive = match p.drive { Drive::Electric => "Electric", Drive::Liquid => "Fuel", Drive::Wind => "Wind" };
         format!("<li class=\"boat{}\" data-k=\"bo-{k}\"><span class=\"shot\">{}</span><div><h3 class=\"display\">{}</h3><p>{}</p><ul class=\"does\"><li><b class=\"num\">{:.0} kn</b> flat out</li><li><b class=\"num\">{:.0} m</b> long</li><li>{drive}</li>{}</ul>{}{}</div></li>", if locked.is_some() { " locked" } else if fuel >= 0.0 { " mine" } else { "" }, picture(&s.pics, &format!("boat:{k}")), esc(p.name), esc(p.about), p.speed * 1.944, p.length, traits.iter().map(|t| format!("<li>{t}</li>")).collect::<String>(),
             if fuel >= 0.0 && p.drive != Drive::Wind { format!("<p class=\"tank\">{}<i class=\"bar-line\" style=\"--f:{:.2}\"></i><span class=\"num\">{:.0}%</span></p>", icon(if p.drive == Drive::Electric { "battery" } else { "fuel" }), fuel.clamp(0.0, 1.0), fuel.clamp(0.0, 1.0) * 100.0) } else { String::new() },
-            match locked { Some(w) => format!("<div class=\"why-not\">{}<p>{}</p>{}</div>", icon("lock"), esc(&waits(w)), button("small", &format!("t-node:{w}"), "Show me")), None => button("main", &format!("boat:{k}"), &format!("{}Bring her alongside", icon("boat")))})
+            match locked {
+                // (UX) Not yet had: what she takes, with what is short in red; built from here when it can be paid, else the way to it.
+                Some(w) => { let row = d.tree.iter().find(|r| r.node.id == w); let cost = row.map_or(String::new(), |r| format!("<p class=\"prices\">{}</p>", price(r.node.bill, |i| have(d, i))));
+                    match row.map(|r| r.state) {
+                        Some(fas_core::progress::NodeState::Payable) if near => format!("{cost}{}<p class=\"quiet\">She will lie beside your raft.</p>", button("main", &format!("boat-make:{w}:{k}"), &format!("{}Build her", icon("make")))),
+                        Some(fas_core::progress::NodeState::Payable) => format!("{cost}<p class=\"quiet\">You have what she takes. She is built beside your raft.</p>"),
+                        _ => format!("{cost}<div class=\"why-not\">{}<p>{}</p>{}</div>", icon("lock"), esc(&how_had(d, w)), button("small", &format!("t-node:{w}"), "Show me at the workbench")),
+                    } }
+                None if near => format!("{}<p class=\"quiet\">{}</p>", button("main", &format!("boat:{k}"), &format!("{}Bring her alongside", icon("boat"))), if fuel >= 0.0 { "She is out on the water now" } else { "Yours: she will lie beside your raft" }),
+                None => "<p class=\"quiet\">Yours. Come within a swim of your raft to have her brought alongside.</p>".into(),
+            })
     }).collect();
-    format!("<div class=\"pane wide\" data-scroll data-k=\"boats\"><p class=\"fuel\">{}<span>At the raft: <b class=\"num\">{:.0} L</b> oil and <b class=\"num\">{:.0} L</b> of bio-fuel to fill from.{}</span></p><ul class=\"boats\">{cards}</ul></div>", icon("fuel"), d.oil.max(0.0), d.bio.max(0.0), if near { "" } else { " Come within a swim of it to change boats." })
+    format!("<div class=\"pane wide\" data-scroll data-k=\"boats\"><p class=\"fuel\">{}<span>At the raft: <b class=\"num\">{:.0} L</b> oil and <b class=\"num\">{:.0} L</b> of bio-fuel to fill from.{}{}</span></p><ul class=\"boats\">{cards}</ul></div>", icon("fuel"), d.oil.max(0.0), d.bio.max(0.0), if near { "" } else { " Come within a swim of it to change boats." }, if s.set.hints { format!(" Out at sea, {} opens this sheet.", crate::ui::hud::key_cap(&s.set, "boats")) } else { String::new() })
 }

@@ -9,13 +9,13 @@ const GLIDE: f32 = -0.12;
 /// The share of her flying speed under which the wing lets go.
 const STALL: f32 = 0.8;
 
-fn flat(v: Vec3) -> Vec2 { vec2(v.x, v.z) }
+pub(super) fn flat(v: Vec3) -> Vec2 { vec2(v.x, v.z) }
 /// Ahead, and to starboard.
-fn bow(yaw: f32) -> (Vec2, Vec2) { let (s, c) = yaw.sin_cos(); (vec2(c, s), vec2(-s, c)) }
+pub(super) fn bow(yaw: f32) -> (Vec2, Vec2) { let (s, c) = yaw.sin_cos(); (vec2(c, s), vec2(-s, c)) }
 pub(super) fn nearest(a: Vec2, b: Vec2, p: Vec2) -> Vec2 { let d = b - a; let l = d.length_squared(); if l < 1e-6 { a } else { a + d * ((p - a).dot(d) / l).clamp(0.0, 1.0) } }
-fn toward(v: f32, to: f32, by: f32) -> f32 { v + (to - v).clamp(-by, by) }
+pub(super) fn toward(v: f32, to: f32, by: f32) -> f32 { v + (to - v).clamp(-by, by) }
 /// A spring that never overshoots, exact for a step of any length: (place, rate) after `dt`, `w` radians a second.
-fn spring(x: f32, v: f32, to: f32, w: f32, dt: f32) -> (f32, f32) { let (o, e) = (x - to, (-w * dt).exp()); let k = v + w * o; (to + (o + k * dt) * e, (v - w * k * dt) * e) }
+pub(super) fn spring(x: f32, v: f32, to: f32, w: f32, dt: f32) -> (f32, f32) { let (o, e) = (x - to, (-w * dt).exp()); let k = v + w * o; (to + (o + k * dt) * e, (v - w * k * dt) * e) }
 /// The tuned engine is the tug's.
 pub(super) fn tuned(id: VesselId, fit: Fittings) -> bool { fit.engine && id == VesselId::Tug }
 /// What the motor takes out of the tank a second at a throttle: a propeller's power goes as the cube of its speed.
@@ -47,7 +47,7 @@ fn touch(land: &Land, g: &Fig, at: Vec2, yaw: f32) -> (f32, Vec2) {
     worst
 }
 /// High and dry well inland, where no way of her own brought her: to be put back in the water.
-pub(super) fn stranded(b: &Vessel, land: &Land) -> bool { let s = spec(b.id); !(b.airborne || s.hovers || s.floats || s.dives && b.st.depth > 0.5) && bed(land, b.pos.x, b.pos.z) > 1.2 }
+pub(super) fn stranded(b: &Vessel, land: &Land) -> bool { let s = spec(b.id); !(b.airborne || s.hovers || s.floats || s.rolls || s.dives && b.st.depth > 0.5) && bed(land, b.pos.x, b.pos.z) > 1.2 }
 
 /// Finds clear water for a boat: where she was asked for, or the nearest there is, clear of land, raft and other hulls.
 pub(super) fn place(all: &mut [Vessel], n: usize, sea: &Sea) {
@@ -81,23 +81,23 @@ fn closest(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> (Vec2, Vec2) {
 }
 
 impl Vessel {
-    fn course(&self) -> Vec2 { let (f, r) = bow(self.yaw); f * self.speed + r * self.st.lat }
-    fn set_course(&mut self, v: Vec2) { let (f, r) = bow(self.yaw); self.speed = v.dot(f); self.st.lat = v.dot(r); }
-    fn knock(&mut self, hard: f32, events: &mut Events) {
+    pub(super) fn course(&self) -> Vec2 { let (f, r) = bow(self.yaw); f * self.speed + r * self.st.lat }
+    pub(super) fn set_course(&mut self, v: Vec2) { let (f, r) = bow(self.yaw); self.speed = v.dot(f); self.st.lat = v.dot(r); }
+    pub(super) fn knock(&mut self, hard: f32, events: &mut Events) {
         if self.st.bumped > 0.0 || hard < 0.8 { return; }
         self.st.bumped = 0.6; let k = (hard / 12.0).clamp(0.1, 1.0);
         // A nudge is only a nudge; over about a jog it costs her hull.
-        let hurt = ((hard - 5.0).max(0.0) * 0.018).min(0.4); self.hull = (self.hull - hurt).max(0.0);
+        let hurt = ((hard - 5.0).max(0.0) * 0.018).min(0.4) * self.charm.harm(); self.hull = (self.hull - hurt).max(0.0);
         events.push(Event::Sound(if hurt > 0.0 { Cue::Hull } else { Cue::Bump }, Some(self.pos), k));
         if hard > 3.0 { events.push(Event::Shake((hard * 0.05).min(0.7))); }
     }
     /// Takes off the way she has into something whose face looks along `n`; returns how hard she met it.
-    fn check(&mut self, n: Vec2) -> f32 {
+    pub(super) fn check(&mut self, n: Vec2) -> f32 {
         let v = self.course(); let into = -v.dot(n); let shoved = -self.st.kick.dot(n); if shoved > 0.0 { self.st.kick += n * shoved; }
         if into <= 0.0 { return 0.0; } self.set_course(v + n * into); into
     }
     /// Set back off something round: how hard she met it.
-    fn fend(&mut self, c: Vec2, r: f32, dt: f32) -> f32 {
+    pub(super) fn fend(&mut self, c: Vec2, r: f32, dt: f32) -> f32 {
         let g = fig(self.id); let (a, b) = self.spine(); let on = nearest(a, b, c); let d = on - c; let l = d.length(); let room = r + g.hw;
         if l >= room { return 0.0; }
         let (f, side) = bow(self.yaw); let n = if l > 1e-3 { d / l } else { side };
@@ -124,7 +124,7 @@ pub(super) fn between(all: &mut [Vessel], dt: f32, land: &Land, events: &mut Eve
             let hit = a.check(n) + b.check(-n); let by = (room - l).min((hit + 5.0) * dt);
             for (v, way, part) in [(&mut *a, n, share), (&mut *b, -n, 1.0 - share)] {
                 let g = fig(v.id); let to = flat(v.pos) + way * by * part;
-                let free = if spec(v.id).hovers { bed(land, to.x, to.y) < v.pos.y + 0.3 } else { let t = touch(land, g, to, v.yaw).0; t <= 0.0 || t <= touch(land, g, flat(v.pos), v.yaw).0 };
+                let free = if spec(v.id).hovers || spec(v.id).rolls || v.id == VesselId::Balloon { bed(land, to.x, to.y) < v.pos.y + 0.3 } else { let t = touch(land, g, to, v.yaw).0; t <= 0.0 || t <= touch(land, g, flat(v.pos), v.yaw).0 };
                 if free { v.pos.x = to.x; v.pos.z = to.y; }
                 if !v.airborne { v.st.kick += way * (hit * 0.25).min(1.5) * part; }
             }
@@ -144,12 +144,15 @@ fn rest(b: &Vessel, g: &Fig, sea: &Sea, lift: f32) -> (f32, f32, f32) {
 }
 
 pub(super) fn step(b: &mut Vessel, dt: f32, input: Option<&Input>, sea: &Sea, events: &mut Events) {
+    if spec(b.id).rolls { return super::wheels::step(b, dt, input, sea, events); }
+    if b.id == VesselId::Balloon { return super::balloon::step(b, dt, input, sea, events); }
     let (s, g) = (spec(b.id), fig(b.id)); let was = b.pos; let was_yaw = b.yaw; let held = input.is_some();
     b.st.bumped = (b.st.bumped - dt).max(0.0); b.st.crack = (b.st.crack - dt).max(0.0); b.st.flap = (b.st.flap - dt).max(0.0); b.st.warn = "";
     if held { b.moored = false; }
     let num = |v: f32| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
     let (mut ask, mut wheel, mut lift, run) = input.map_or((0.0, 0.0, 0.0, false), |i| (num(i.walk.y), num(i.walk.x), i.up as i32 as f32 - i.down as i32 as f32, i.run));
     if b.capsized { (ask, wheel, lift) = (0.0, 0.0, 0.0); }
+    b.stick += (lift - b.stick) * ease(dt, 0.18);
     let by = QUAY + g.half; let home = sea.quay.is_some_and(|q| q.distance(b.pos) < by) || sea.keep_off.iter().any(|k| k.0.distance_squared(b.pos) < by * by);
     b.st.home = home && !b.airborne;
     if b.st.home && b.speed.abs() < 1.0 { b.hull = (b.hull + dt * 0.004).min(1.0); }
@@ -163,7 +166,7 @@ pub(super) fn step(b: &mut Vessel, dt: f32, input: Option<&Input>, sea: &Sea, ev
     let working = if s.dives { want.abs().max(0.7 * lift.abs()) } else { want.abs() };
     let power = motor(b, s, g, working, dt, sea, held, events);
     want *= power; if s.dives && power <= 0.0 { lift = 0.0; }
-    let mut top = s.speed * if tuned(b.id, sea.fit) { 1.2 } else { 1.0 } * (1.0 - 0.2 * sea.air.rough);
+    let mut top = s.speed * b.charm.speed() * if tuned(b.id, sea.fit) { 1.2 } else { 1.0 } * (1.0 - 0.2 * sea.air.rough);
     if b.hull < 0.3 { top *= 0.4 + 2.0 * b.hull; }
     // Oars, or a paddle, with the motor dead.
     b.st.rowing = b.st.dead && g.oars > 0.0 && ask.abs() > 0.05 && !b.airborne && want.abs() * top < g.oars;
@@ -209,7 +212,7 @@ pub(super) fn step(b: &mut Vessel, dt: f32, input: Option<&Input>, sea: &Sea, ev
 
 /// Takes what a throttle draws out of the tank, puts in what the panel and the raft's lead make, and gives the share of it there was.
 #[allow(clippy::too_many_arguments)]
-fn motor(b: &mut Vessel, s: &Spec, g: &Fig, ask: f32, dt: f32, sea: &Sea, held: bool, events: &mut Events) -> f32 {
+pub(super) fn motor(b: &mut Vessel, s: &Spec, g: &Fig, ask: f32, dt: f32, sea: &Sea, held: bool, events: &mut Events) -> f32 {
     if s.drive == Drive::Wind || s.tank <= 0.0 { b.st.dead = false; return 1.0; }
     let need = draw(s, g, ask) * if tuned(b.id, sea.fit) { 1.2 } else { 1.0 } + if held && b.st.depth > 0.5 { g.hotel } else { 0.0 };
     let into = if s.drive == Drive::Electric { g.solar * sea.air.sun + if b.st.home { SHORE } else { 0.0 } } else { 0.0 };
@@ -266,16 +269,16 @@ fn steer(b: &mut Vessel, s: &Spec, g: &Fig, want: f32, wheel: f32, top: f32, dt:
     b.pos.x += v.x * dt; b.pos.z += v.y * dt;
     // Ice wears a hull that is not shod for it, the faster the more; but never to nothing.
     if held && sea.air.cold > 0.6 && !sea.fit.ice_hull && !s.hovers && !s.floats && b.st.depth < 1.0 && b.speed.abs() > 4.0 {
-        b.st.warn = "Ice about: go slowly, or fit an ice hull"; b.hull = (b.hull - (sea.air.cold - 0.5) * 0.012 * (b.speed.abs() / 10.0).min(2.0) * dt).max(b.hull.min(0.2));
+        b.st.warn = "Ice about: go slowly, or fit an ice hull"; b.hull = (b.hull - (sea.air.cold - 0.5) * 0.012 * b.charm.harm() * (b.speed.abs() / 10.0).min(2.0) * dt).max(b.hull.min(0.2));
         b.speed *= (-dt * 0.1).exp();
     }
 }
 
 /// The sail: what the wind makes of her heading, the boom over, the heel, and the gybe. Gives her throttle and her full speed.
 fn sail(b: &mut Vessel, s: &Spec, ask: f32, held: bool, dt: f32, sea: &Sea, events: &mut Events) -> (f32, f32) {
-    let w = sea.air.wind.length();
+    let w = if b.charm.windless() { 9.0 } else { sea.air.wind.length() };
     if !held || b.capsized { b.st.sail = ""; b.boom -= b.boom * ease(dt, 0.8); b.throttle = 0.0; b.st.over = 0.0; return (0.0, s.speed); }
-    let from = if w > 0.01 { (-sea.air.wind.y).atan2(-sea.air.wind.x) } else { b.yaw }; let (share, name, boom) = point_of_sail(b.yaw, from);
+    let from = if w > 0.01 { (-sea.air.wind.y).atan2(-sea.air.wind.x) } else { b.yaw }; let (share, name, boom) = point_of_sail(b.yaw, if b.charm.windless() { b.yaw + 2.4 } else { from });
     // W hauls the sheet in, hands off she is trimmed easy, S spills the wind.
     let sheet = if ask < -0.05 { 0.0 } else if ask > 0.05 { 1.0 } else { 0.8 }; let blow = 1.0 - (-w / 5.5).exp(); let irons = name == "In irons";
     b.st.sail = if sheet == 0.0 { "Wind spilled" } else { name }; b.throttle = share * blow * sheet;
@@ -346,6 +349,8 @@ fn over(b: &mut Vessel, s: &Spec, g: &Fig, dt: f32, sea: &Sea, held: bool, event
 /// Land stops a hull: run up onto a beach she grinds to a stop, and put at a shore she cannot run up she slides off along it.
 fn shore(b: &mut Vessel, g: &Fig, land: &Land, was: Vec2, was_yaw: f32, dt: f32, events: &mut Events) {
     let (now, at) = touch(land, g, flat(b.pos), b.yaw); b.st.aground = now > 0.0;
+    // (ENCHANT) Featherweight: she floats in half the water, so a shoal that would hold her lets her over.
+    if b.charm.draught() < 1.0 && now < g.draft * (1.0 - b.charm.draught()) { b.st.aground = false; return; }
     if now < -0.5 { return; }
     let mut n = flat(land.normal(at.x, at.y)); let steep = n.length();
     // The bottom drags at her over the last of it.
@@ -386,7 +391,7 @@ fn cushion(b: &mut Vessel, g: &Fig, dt: f32, sea: &Sea, was: Vec3, was_yaw: f32,
 #[allow(clippy::too_many_arguments)]
 fn dive(b: &mut Vessel, s: &Spec, g: &Fig, lift: f32, held: bool, dt: f32, sea: &Sea, events: &mut Events) {
     let sunk = b.st.depth > 0.5; let (h, pitch, roll) = if sunk { (sea.water.height(b.pos.x, b.pos.z), 0.0, 0.0) } else { rest(b, g, sea, g.draft) };
-    let depth = (h - b.pos.y).max(0.0); let bears = s.holds as f32 * if sea.fit.deep_hull { DEEP } else { 1.0 };
+    let depth = (h - b.pos.y).max(0.0); let bears = s.holds as f32 * b.charm.depth() * if sea.fit.deep_hull { DEEP } else { 1.0 };
     let blown = held && b.st.dead || b.hull <= 0.02;
     if !sunk && (lift >= 0.0 || blown) {
         (b.pos.y, b.st.vy) = spring(b.pos.y, b.st.vy, h, 2.2 / g.ride, dt); b.st.depth = 0.0; b.st.clear = 0.0;
@@ -433,7 +438,7 @@ fn airship(b: &mut Vessel, s: &Spec, g: &Fig, lift: f32, held: bool, dt: f32, se
     }
     let want = if held { lift } else { -0.5 }; let high = (b.pos.y - h).max(0.0);
     // High up, where there is nothing to hit, she is let rise and sink faster; near the ground she is checked.
-    let mut to = want * g.climb * (1.0 + high / 120.0).min(2.5); if to < 0.0 { to = to.max(-(0.6 + high * 0.5)); } to = to.min((s.ceiling - b.pos.y).max(-5.0) * 0.5);
+    let mut to = want * g.climb * b.charm.climb() * (1.0 + high / 120.0).min(2.5); if to < 0.0 { to = to.max(-(0.6 + high * 0.5)); } to = to.min((s.ceiling - b.pos.y).max(-5.0) * 0.5);
     b.st.vy += (to - b.st.vy) * ease(dt, 0.5 + 0.5 * g.weight); if !up { b.st.vy = b.st.vy.max(1.0); }
     b.pos.y += b.st.vy * dt;
     // Her envelope reaches far past the gondola: high ground under either end lifts her over it, and a cliff stops her.
@@ -456,7 +461,7 @@ fn airship(b: &mut Vessel, s: &Spec, g: &Fig, lift: f32, held: bool, dt: f32, se
 /// Off the water, with her flying speed on and climb held.
 fn unstick(b: &mut Vessel, s: &Spec, g: &Fig, lift: f32, events: &mut Events) {
     if lift <= 0.0 || b.st.aground { return; }
-    let share = b.speed / (s.speed * g.lift);
+    let share = b.speed * b.charm.lift() / (s.speed * g.lift);
     if share < 1.0 { if share > 0.3 && b.st.warn.is_empty() { b.st.warn = "More speed, and she lifts"; } return; }
     b.airborne = true; b.st.tipping = 0.0; b.st.stall = false; b.st.air = 0.0; b.st.vy = b.st.vy.clamp(1.5, 3.0); b.st.lat = 0.0; b.st.kick = Vec2::ZERO; b.pitch = b.pitch.clamp(0.05, 0.2); b.roll = b.roll.clamp(-0.3, 0.3); b.pos.y += 0.1;
     events.push(Event::Flew); events.push(Event::Splash(b.pos, 0.8)); events.push(Event::Sound(Cue::Splash, Some(b.pos), 0.5)); events.push(Event::News(if g.cushion { "On the cushion" } else { "Airborne" }.into(), Tone::Good));
@@ -487,7 +492,7 @@ fn over_land(b: &mut Vessel, g: &Fig, land: f32, room: f32, dt: f32, sea: &Sea, 
 /// Too slow she settles into a glide that keeps her speed, and slower still her nose drops until she has it back.
 #[allow(clippy::too_many_arguments)]
 fn fly(b: &mut Vessel, s: &Spec, g: &Fig, want: f32, wheel: f32, stick: f32, dt: f32, sea: &Sea, events: &mut Events) {
-    let lifts = s.speed * g.lift; let share = (b.speed / lifts).max(0.0); let say = (0.35 + 0.65 * share).min(1.0);
+    let lifts = s.speed * g.lift / b.charm.lift(); let share = (b.speed / lifts).max(0.0); let say = (0.35 + 0.65 * share).min(1.0);
     let to = want * s.speed * if b.hull < 0.3 { 0.8 } else { 1.0 }; b.speed += (to - b.speed) * ease(dt, if want == 0.0 { g.air_coast } else if to < b.speed { g.air_coast * 0.5 } else { g.air_gather });
     let (land, sea_y) = under(b, s, g, sea); let high = b.pos.y - sea_y.max(land); let v = b.speed.max(1.0);
     // ── Nose ── How steeply she may climb is her speed's to say, and how steeply dive, the room under her.

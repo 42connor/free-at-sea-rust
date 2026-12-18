@@ -20,34 +20,35 @@ impl Prim<'_> {
     #[inline] fn far(&self, l: &Land, p: Vec3) -> f32 {
         match self.hole {
             Hole::Cut(s, c) => c.far(s, vec3(p.x - s.mid.x, p.y, p.z - s.mid.y)),
-            Hole::Dug(d) => { let c = p.distance(d.at.into()) - d.r; if c < 1.0 { let deep = l.world.high(p.x, p.z) - p.y; if deep > 40.0 { return c.max(deep - super::bedrock(p.x, p.z)); } } c }
+            Hole::Dug(d) => { let c = d.far(p); if c < 1.0 { let deep = l.world.high(p.x, p.z) - p.y; if deep > 40.0 { return c.max(deep - super::bedrock(p.x, p.z)); } } c }
         }
     }
 }
 /// The nearest of some hollows; digs run softly into one another (as `Land::dug` has it).
 fn hollow(l: &Land, list: &[&Prim], p: Vec3, most: f32) -> f32 {
     let (mut c, mut dug) = (most, f32::INFINITY);
-    for q in list { let far = q.far(l, p); if matches!(q.hole, Hole::Dug(_)) { dug = super::soft(dug, far); } else { c = c.min(far); } }
+    for q in list { let far = q.far(l, p); if matches!(q.hole, Hole::Dug(d) if d.kind == 0) { dug = super::soft(dug, far); } else { c = c.min(far); } }
     c.min(dug)
 }
 /// A corner of the drawn solid before it is painted: where, whether on the ground's own skin, and which brick's hollows are about it.
 struct Raw { pos: Vec3, outer: bool, brick: u32 }
 /// Whether a dig can change the near meshes (lod 0 and 1) of a chunk.
 fn reaches(d: &Dig, s: f32, cx: i32, cz: i32) -> bool {
-    let side = 64.0 * s; let (x0, z0) = (cx as f32 * side, cz as f32 * side);
-    let (dx, dz) = (d.at[0] - d.at[0].clamp(x0, x0 + side), d.at[2] - d.at[2].clamp(z0, z0 + side)); let m = d.r + 1.75 * s; dx * dx + dz * dz < m * m
+    let side = 64.0 * s; let (x0, z0) = (cx as f32 * side, cz as f32 * side); let m = 1.75 * s;
+    if d.kind != 0 { let (lo, hi) = d.bounds(); return lo.x < x0 + side + m && hi.x > x0 - m && lo.z < z0 + side + m && hi.z > z0 - m; }
+    let (dx, dz) = (d.at[0] - d.at[0].clamp(x0, x0 + side), d.at[2] - d.at[2].clamp(z0, z0 + side)); let m = d.r + m; dx * dx + dz * dz < m * m
 }
 pub fn touched(l: &Land, d: &Dig) -> Vec<(u8, i32, i32)> {
-    let mut out = vec![];
+    let mut out = vec![]; let (lo, hi) = d.bounds();
     for lod in 0..super::LODS {
         let s = (1i32 << lod) as f32; let side = 64.0 * s;
         if lod < 2 {
-            let m = d.r + 1.75 * s; let g = |v: f32| fl(v / side);
-            for cz in g(d.at[2] - m)..=g(d.at[2] + m) { for cx in g(d.at[0] - m)..=g(d.at[0] + m) { if reaches(d, s, cx, cz) { out.push((lod, cx, cz)); } } }
+            let m = 1.75 * s; let g = |v: f32| fl(v / side);
+            for cz in g(lo.z - m)..=g(hi.z + m) { for cx in g(lo.x - m)..=g(hi.x + m) { if reaches(d, s, cx, cz) { out.push((lod, cx, cz)); } } }
         } else {
-            for j in fl((d.at[2] - d.r) / s)..=fl((d.at[2] + d.r) / s) + 1 { for i in fl((d.at[0] - d.r) / s)..=fl((d.at[0] + d.r) / s) + 1 {
-                let (x, z) = (i as f32 * s, j as f32 * s); let q = d.r * d.r - (x - d.at[0]).powi(2) - (z - d.at[2]).powi(2); if q <= 0.0 { continue; }
-                let h = l.height(x, z); if h < d.at[1] - q.sqrt() - 0.1 || h > d.at[1] + q.sqrt() + 0.1 { continue; }
+            for j in fl(lo.z / s)..=fl(hi.z / s) + 1 { for i in fl(lo.x / s)..=fl(hi.x / s) + 1 {
+                let (x, z) = (i as f32 * s, j as f32 * s); let Some((a, b)) = d.span(x, z) else { continue };
+                let h = l.height(x, z); if h < a - 0.1 || h > b + 0.1 { continue; }
                 for cz in fl((j - PAD - N) as f32 / 64.0)..=fl((j + PAD) as f32 / 64.0) { for cx in fl((i - PAD - N) as f32 / 64.0)..=fl((i + PAD) as f32 / 64.0) {
                     let has = |k: i32, c: i32| k >= c * N - PAD && k <= c * N + N + PAD; if has(i, cx) && has(j, cz) && !out.contains(&(lod, cx, cz)) { out.push((lod, cx, cz)); }
                 } }
@@ -168,7 +169,7 @@ pub fn chunk(l: &Land, lod: u8, cx: i32, cz: i32) -> GroundMesh {
         for (k, c) in sea.carves.iter().enumerate() { if c.size() < sf * 0.9 { continue; } let (p, q) = sea.carve_box(k); if p.x > b.x || q.x < a.x || p.z > b.y || q.z < a.y { continue; } let m = vec3(sea.mid.x, 0.0, sea.mid.y); prims.push(Prim { hole: Hole::Cut(sea, c), lo: p + m, hi: q + m }); }
     }
     let mut dug = false;
-    if lod < 2 && !l.digs.is_empty() { for d in &l.digs { if reaches(d, sf, cx, cz) { dug = true; let c: Vec3 = d.at.into(); prims.push(Prim { hole: Hole::Dug(d), lo: c - d.r, hi: c + d.r }); } } }
+    if lod < 2 && !l.digs.is_empty() { for d in &l.digs { if reaches(d, sf, cx, cz) { dug = true; let c: Vec3 = d.at.into(); let (lo, hi) = d.bounds(); let _ = c; prims.push(Prim { hole: Hole::Dug(d), lo, hi }); } } }
     if !prims.is_empty() { holes(&mut w, &prims, if dug { 2 } else { 1 }); }
     for j in 0..N { for i in 0..N {
         if w.open[(j * N + i) as usize] { continue; }
@@ -328,7 +329,7 @@ fn holes(w: &mut Work, prims: &[Prim], m: i32) {
 }
 impl Work<'_> {
     /// How a corner on the true solid looks: the ground's own skin where it lies on it (0 to 2 by layer), else the side of the hollow (3).
-    fn skin(&self, p: Vec3, list: &[&Prim], v: f32, outer: bool) -> (GroundVertex, u8) {
+    fn skin(&self, p: Vec3, list: &[&Prim], _v: f32, outer: bool) -> (GroundVertex, u8) {
         let (fi, fj) = (p.x / self.sf, p.z / self.sf); let (i, j) = (fl(fi).clamp(0, N - 1), fl(fj).clamp(0, N - 1)); let (fx, fz) = (fi - i as f32, fj - j as f32);
         let q = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)]; let n = q.map(|k| self.g(k.0, k.1)); let f = |v: [f32; 4]| over(v[0], v[1], v[2], v[3], fx, fz);
         let (h, rise) = f(n.map(|p| p.h)); let floats = n.iter().any(|p| p.slab); let world = vec3(p.x + self.ox as f32, p.y, p.z + self.oz as f32);

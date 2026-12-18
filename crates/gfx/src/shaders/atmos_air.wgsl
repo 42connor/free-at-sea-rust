@@ -68,13 +68,21 @@ fn air_near() -> f32 { return g.view_proj[3][2]; }
 fn air_ahead() -> vec3f { return vec3f(g.view_proj[0][3], g.view_proj[1][3], g.view_proj[2][3]); }
 /// Whether this look starts under the water: asked of the lens, pixel by pixel, when the eye is at the surface.
 fn air_lens_under(dir: vec3f) -> bool {
+  // In a hole dug dry the eye is in air, however far below the sea's level.
+  if (g.hole_n.y > 0.5) { return false; }
   if (abs(g.eye.y) > air_crest() + 0.6) { return g.eye.y < 0.0; }
   let q = g.eye.xyz + dir * (air_near() / max(dot(dir, air_ahead()), 0.05));
   return q.y < air_swell(q.xz);
 }
+/// Whether there is any dry room or dry hole at all: ask before the two below.
+fn air_dry_any() -> bool { return g.counts.w > 0.5 || g.hole_n.x > 0.5; }
 fn air_in_dry(p: vec3f) -> bool {
   for (var i = 0; i < i32(g.counts.w); i++) {
     if (all(p >= g.dry[i * 2].xyz) && all(p <= g.dry[i * 2 + 1].xyz)) { return true; }
+  }
+  for (var i = 0; i < i32(g.hole_n.x); i++) {
+    let d = p - g.holes[i].xyz;
+    if (dot(d, d) < g.holes[i].w * g.holes[i].w) { return true; }
   }
   return false;
 }
@@ -91,11 +99,19 @@ fn air_dry_way(dir: vec3f, dist: f32) -> f32 {
     let t1 = min(min(hi.x, hi.y), min(hi.z, dist));
     dry += max(t1 - t0, 0.0);
   }
+  for (var i = 0; i < i32(g.hole_n.x); i++) {
+    let c = g.holes[i].xyz - g.eye.xyz;
+    let along = dot(c, dir);
+    let half2 = g.holes[i].w * g.holes[i].w - (dot(c, c) - along * along);
+    if (half2 > 0.0) { let half = sqrt(half2); dry += max(min(along + half, dist) - max(along - half, 0.0), 0.0); }
+  }
   return min(dry, dist);
 }
 
 /// What the air does to a colour at `p`.
-fn air_haze(c: vec3f, p: vec3f) -> vec3f {
+fn air_haze(c: vec3f, p: vec3f) -> vec3f { return air_haze_kept(c, p, 1.0); }
+/// The same, keeping only `keep` of what the air would let through: the sea's last miles go soft into the sky.
+fn air_haze_kept(c: vec3f, p: vec3f, keep: f32) -> vec3f {
   let v = p - g.eye.xyz;
   let dist = length(v);
   let dir = v / max(dist, 1e-4);
@@ -104,7 +120,7 @@ fn air_haze(c: vec3f, p: vec3f) -> vec3f {
   var thick = mix(0.00017, 0.00034, over) * (1.0 + 1.2 * over * over + 3.2 * rain);
   thick *= exp(-max(0.0, 0.5 * (g.eye.y + p.y)) / 1600.0);
   thick += 0.010 * g.zenith.w * g.zenith.w * exp(-max(min(g.eye.y, p.y), 0.0) * 0.02);
-  let t = exp(-dist * thick * vec3f(0.85, 1.0, 1.18));
+  let t = exp(-dist * thick * vec3f(0.85, 1.0, 1.18)) * keep;
   return c * t + sky_color(vec3f(dir.x, max(dir.y, 0.0), dir.z)) * (1.0 - t);
 }
 
@@ -169,7 +185,7 @@ fn haze(color: vec3f, p: vec3f) -> vec3f {
   if (!sunk) { return air_haze(color, p); }
   if (!under) { return color; }
   var way = dist;
-  if (g.counts.w > 0.5) { way -= air_dry_way(dir, dist); }
+  if (air_dry_any()) { way -= air_dry_way(dir, dist); }
   if (way < 0.01) { return color; }
   return air_diver(color, dir, way);
 }
@@ -182,6 +198,7 @@ fn caustics(p: vec3f) -> f32 {
   let day = air_day() * (1.0 - smoothstep(0.1, 0.8, g.sun.w)) * smoothstep(0.02, 0.25, g.sun_dir.y);
   let strong = day * smoothstep(0.05, 0.9, z) * exp(-z * 0.075);
   if (strong < 0.01) { return 0.0; }
+  if (air_dry_any() && air_in_dry(p)) { return 0.0; }
   let sun = air_sun_in_water();
   let q = p.xz + sun.xz / sun.y * -p.y;
   let t = g.time.x;

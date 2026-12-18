@@ -15,8 +15,40 @@ pub fn make(s: Species) -> Option<Model> {
         Species::Gannet => bird(&Bird { long: 0.95, span: 1.8, chord: 0.17, body: &|x, e| if x > 0.2 { mix(white, rgb(0.92, 0.62, 0.22), sm(0.2, 0.3, x) * (0.85 + 0.15 * e)) } else { white }, over: &|u, _| if u > 0.7 { INK } else { white }, under: &|u, _| if u > 0.7 { INK } else { white }, tail: white, bill: rgb(0.5, 0.6, 0.68), foot: INK, face: INK, wedge: 1.0, beak: 1.0, eye: rgb(0.6, 0.75, 0.85) }),
         // A herring gull: grey back and wings, black tips with a white spot, a yellow bill with a red one.
         Species::Gull => { let grey = rgb(0.4, 0.45, 0.5); bird(&Bird { long: 0.6, span: 1.4, chord: 0.25, body: &|x, e| if e > 0.5 && x < 0.14 && x > -0.3 { grey } else { white }, over: &|u, v| if u > 0.93 { white } else if u > 0.76 { INK } else if v > 0.86 { white } else { grey }, under: &|u, _| if u > 0.8 { INK } else { white }, tail: white, bill: rgb(0.95, 0.65, 0.08), foot: rgb(0.85, 0.45, 0.4), face: white, wedge: 0.0, beak: 0.55, eye: rgb(0.9, 0.8, 0.3) }) }
+        // A puffin: black above, white below, grey-white cheeks, and the bill a striped wedge.
+        Species::Puffin => bird(&Bird { long: 0.3, span: 0.55, chord: 0.2, body: &|x, e| if x > 0.2 && e < 0.45 && e > -0.6 { rgb(0.8, 0.8, 0.78) } else if e > -0.2 || (x > 0.12 && x < 0.2) { INK } else { white }, over: &|_, _| INK, under: &|u, _| if u > 0.5 { INK * 3.0 } else { rgb(0.45, 0.45, 0.47) }, tail: INK, bill: rgb(0.95, 0.45, 0.08), foot: rgb(0.95, 0.4, 0.08), face: rgb(0.25, 0.3, 0.45), wedge: 0.3, beak: 0.55, eye: rgb(0.15, 0.1, 0.1) }),
+        // A brown pelican: grey-brown, a white head gone yellow at the crown, and a bill as long as its neck.
+        Species::Pelican => { let br = rgb(0.24, 0.2, 0.17); bird(&Bird { long: 1.25, span: 2.1, chord: 0.2, body: &|x, e| if x > 0.2 { mix(white, rgb(0.9, 0.75, 0.3), sm(0.3, 0.36, x) * sm(0.0, 0.6, e)) } else if e < -0.3 { br * 0.5 } else { br }, over: &|u, v| if u > 0.6 || v > 0.6 { br * 0.4 } else { rgb(0.4, 0.38, 0.36) }, under: &|_, _| br * 0.6, tail: br * 0.5, bill: rgb(0.6, 0.52, 0.4), foot: INK, face: rgb(0.7, 0.6, 0.45), wedge: 0.4, beak: 1.4, eye: rgb(0.85, 0.85, 0.7) }) }
+        // A wandering albatross: white, on wings longer and narrower than seem possible, black above toward the tips.
+        Species::Albatross => bird(&Bird { long: 1.2, span: 3.1, chord: 0.11, body: &|_, _| white, over: &|u, v| if u > 0.3 || v > 0.75 { INK * 1.5 } else { mix(white, INK, sm(0.12, 0.3, u)) }, under: &|u, v| if u > 0.93 || v > 0.94 { INK } else { white }, tail: mix(white, INK, 0.5), bill: rgb(0.9, 0.7, 0.62), foot: rgb(0.8, 0.7, 0.7), face: white, wedge: 0.5, beak: 0.85, eye: INK }),
+        // A frigatebird: black, all angle, the tail a long point; the cock carries a red throat.
+        Species::Frigatebird => { let bk = rgb(0.02, 0.022, 0.03); bird(&Bird { long: 1.0, span: 2.25, chord: 0.13, body: &|x, e| if x > 0.1 && x < 0.26 && e < -0.35 { rgb(0.75, 0.05, 0.04) } else { bk }, over: &|u, v| if v < 0.3 && u > 0.2 && u < 0.6 { bk * 2.5 } else { bk }, under: &|_, _| bk, tail: bk, bill: rgb(0.45, 0.47, 0.5), foot: INK, face: bk, wedge: 1.0, beak: 0.95, eye: INK }) }
+        // A rainbow lorikeet: blue head, red breast, green back and wings, a red bill.
+        Species::Parrot => { let green = rgb(0.06, 0.5, 0.1); bird(&Bird { long: 0.3, span: 0.46, chord: 0.3, body: &|x, e| if x > 0.22 { rgb(0.07, 0.12, 0.6) } else if x > 0.17 && e > 0.0 { rgb(0.6, 0.75, 0.1) } else if e < -0.25 && x > 0.0 { rgb(0.9, 0.25, 0.04) } else if e < -0.25 { rgb(0.1, 0.12, 0.5) } else { green }, over: &|_, _| green, under: &|u, v| if v < 0.45 && u < 0.7 { rgb(0.9, 0.3, 0.05) } else if v < 0.6 { rgb(0.9, 0.8, 0.1) } else { green * 0.5 }, tail: green * 0.9, bill: rgb(0.9, 0.25, 0.05), foot: rgb(0.35, 0.35, 0.35), face: rgb(0.07, 0.12, 0.6), wedge: 1.0, beak: 0.4, eye: rgb(0.8, 0.3, 0.1) }) }
+        Species::Bat => bat(),
         Species::Gaunt => gaunt(),
         _ => return None,
+    })
+}
+
+/// A heron on the wing: slate, its neck drawn back, the legs trailing (they are the model's feet).
+pub(super) fn heron_flying() -> Model { let slate = rgb(0.2, 0.24, 0.3); bird(&Bird { long: 0.9, span: 1.1, chord: 0.32, body: &|x, _| if x > 0.25 { slate * 1.3 } else { slate }, over: &|u, v| if u > 0.6 || v > 0.6 { slate * 0.5 } else { slate }, under: &|_, _| slate * 0.8, tail: slate * 0.7, bill: rgb(0.8, 0.7, 0.2), foot: rgb(0.6, 0.6, 0.3), face: slate, wedge: 0.4, beak: 1.3, eye: rgb(0.9, 0.8, 0.2) }) }
+/// A flying fox: a small furred body with a golden mantle and a fox's face, between wings of black skin on long fingers.
+fn bat() -> Model {
+    let (fur, gold, skin) = (rgb(0.07, 0.04, 0.03), rgb(0.6, 0.36, 0.1), rgb(0.03, 0.026, 0.03));
+    let s = Shape::new(&[[-0.3, 0.02, -0.02, 0.02], [-0.16, 0.07, -0.08, 0.08], [0.08, 0.09, -0.09, 0.09], [0.24, 0.075, -0.06, 0.065], [0.35, 0.078, -0.05, 0.058], [0.44, 0.045, -0.03, 0.036], [0.5, 0.012, -0.01, 0.014]]);
+    levels(0.3, |c| {
+        c.mat = Mat::Matte;
+        let xs = match c.q { 0 => vec![-0.28, -0.16, -0.04, 0.08, 0.2, 0.28, 0.35, 0.42, 0.47], 1 => vec![-0.25, -0.05, 0.15, 0.33, 0.45], _ => vec![-0.2, 0.1, 0.38] };
+        c.hull(&s, &xs, &[], &[c.n(6, 3, 2)], (-0.31, 0.503), &|x, e| if x > 0.1 && x < 0.3 && e > -0.3 { gold } else { fur });
+        // The wings: arm and fingers in front, the skin scalloped between the finger ends behind.
+        let o = [[0.2, 0.0], [0.3, 0.45], [0.36, 0.85], [0.22, 1.3], [0.04, 1.66], [-0.1, 1.3], [-0.04, 1.08], [-0.3, 0.92], [-0.2, 0.7], [-0.44, 0.5], [-0.32, 0.3], [-0.46, 0.06], [-0.42, 0.0]];
+        c.flipper(vec3(0.04, 0.03, 0.05), 0.0, -0.08, &o, Foil { cup: -0.06, sink: 0.03, ..Foil::new(c.n(10, 5, 3), c.n(4, 2, 1), 0.012) }, &|u, v, _| skin * (1.0 + 1.5 * sm(0.3, 0.0, v) * sm(0.9, 0.3, u)));
+        if c.q < 2 {
+            c.both(|c| { c.spike(vec3(0.36, 0.07, 0.035), vec3(0.34, 0.16, 0.06), 0.022, 4, fur); c.limb(&[vec3(-0.24, -0.02, 0.03), vec3(-0.4, -0.03, 0.05)], 3, 0.012, 0.008, skin); });
+            c.blob(vec3(0.5, 0.0, 0.0), Vec3::splat(0.014), 3, 5, &|_| INK);
+        }
+        c.eyes(&s, 0.42, 0.35, 0.011, 6, rgb(0.35, 0.2, 0.08));
     })
 }
 

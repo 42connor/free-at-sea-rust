@@ -62,6 +62,28 @@ fn worn(d: &Sheets) -> String {
     let tools: String = d.tree.iter().filter(|r| r.node.kind == NodeKind::Tool && r.state == progress::NodeState::Learned).filter_map(|r| fas_core::ids::Tool::from_id(r.node.id).map(|t| (t, r.node.name))).map(|(t, name)| format!("<button type=\"button\" class=\"tag\" data-do=\"p-hold:{}\" data-k=\"p-hold:{}\">{}{}</button>", t.id(), t.id(), icon(&format!("tool:{}", t.id())), esc(name))).collect();
     format!("<div class=\"pane wide\" data-scroll data-k=\"worn\"><ul class=\"slots\">{body}</ul>{}</div>", if tools.is_empty() { String::new() } else { format!("<section><h3>{}Take in hand</h3><div class=\"chips wrap\">{tools}</div></section>", icon("hold")) })
 }
+/// (UX) Every tool there is, owned or not: what it is for, and for the ones not yet owned what they take and what comes
+/// first, with a button that makes it or leads to it.
+fn tools(s: &State, d: &Sheets) -> String {
+    use fas_core::{ids::Tool, progress::NodeState};
+    let knows = |id: &str| d.tree.iter().any(|r| r.node.id == id && r.state == NodeState::Learned);
+    let near = d.at_home || d.difficulty == Difficulty::Creative;
+    let mut all: Vec<(Tool, Option<NodeState>)> = Tool::ALL.iter().filter(|t| **t != Tool::Hand).map(|&t| (t, if t == Tool::Shovel { Some(NodeState::Learned) } else { d.tree.iter().find(|r| r.node.id == t.id()).map(|r| r.state) })).collect();
+    all.sort_by_key(|t| match t.1 { Some(NodeState::Learned) => 0, Some(NodeState::Payable) => 1, Some(NodeState::Open) => 2, _ => 3 });
+    let rows: String = all.iter().map(|&(t, state)| {
+        let id = t.id(); let (_, does) = progress::tool_about(t); let node = progress::node(id);
+        let how = progress::tool_getting(t, knows);
+        let foot = match state {
+            Some(NodeState::Learned) => format!("<p class=\"made\">{}Yours</p>{}", icon("check"), button("small", &format!("p-hold:{id}"), &format!("{}Take in hand", icon("hold")))),
+            Some(NodeState::Payable) if near => format!("<p class=\"prices\">{}</p>{}", node.map_or(String::new(), |n| price(n.bill, |i| super::have(d, i))), button("main small", &format!("p-make:{id}"), &format!("{}Make it", icon("make")))),
+            Some(NodeState::Payable) => format!("<p class=\"prices\">{}</p><p class=\"quiet\">You have what it takes. It is made at the workbench on your raft.</p>", node.map_or(String::new(), |n| price(n.bill, |i| super::have(d, i)))),
+            Some(_) => format!("<p class=\"prices\">{}</p><p class=\"quiet\">{}{}.</p>{}", node.map_or(String::new(), |n| price(n.bill, |i| super::have(d, i))), icon("lock"), esc(&how), button("small", &format!("t-node:{id}"), "Show me at the workbench")),
+            None => format!("<p class=\"quiet\">{}{}.</p>", icon("lock"), esc(&how)),
+        };
+        format!("<li class=\"{}\" data-k=\"tool-{id}\"><span class=\"big-ic\">{}</span><div><h3 class=\"display\">{}</h3><p>{}</p><div class=\"acts\">{foot}</div></div></li>", if state == Some(NodeState::Learned) { "on" } else { "" }, icon(&format!("tool:{id}")), esc(&crate::ui::hud::tool_name(t)), esc(does))
+    }).collect();
+    format!("<div class=\"pane wide\" data-scroll data-k=\"tools\"><p class=\"quiet tip\">{}</p><ul class=\"relics toolkit\">{rows}</ul></div>", crate::ui::hud::keyed_html(&s.set, "Out at sea, {tool} goes round the tools you own, and holding the mouse button works with the one in hand. Bare hands take, open and build."))
+}
 pub fn relics(d: &Sheets, gear: bool) -> String {
     if d.relics.is_empty() && gear { return empty("legend", "No relics yet", "The sea's legends each leave something behind, if you see them through. The logbook says where they are met."); }
     format!("<ul class=\"relics\">{}</ul>", d.relics.iter().map(|&(r, on)| { let (name, text, power) = relic(r); format!("<li class=\"{}\"><span class=\"big-ic\">{}</span><div><h3 class=\"display\">{}</h3><p>{}</p>{}{}</div></li>", if on { "on" } else { "" }, icon("legend"), esc(&name), esc(text), if power.is_empty() { String::new() } else { format!("<p class=\"power\">{}{}</p>", icon("power"), esc(power)) }, if gear { button(if on { "" } else { "main" }, &format!("p-relic:{}:{}", r.id(), !on), if on { "Put it away" } else { "Carry it" }) } else { String::new() }) }).collect::<String>())
@@ -80,9 +102,9 @@ pub fn offers(d: &Sheets) -> String {
 }
 pub fn html(s: &State, d: &Sheets) -> String {
     let t = tab(s, d);
-    let mut of = vec![("bag", "Carried", 0), ("gear", "Worn", 0), ("relics", "Relics", d.relics.len())];
+    let mut of = vec![("bag", "Carried", 0), ("gear", "Worn", 0), ("tools", "Tools", 0), ("relics", "Relics", d.relics.len())];
     if d.village.is_some() { of.push(("trade", "Trade", d.offers.len())); }
-    format!("<div class=\"pack\">{}{}</div>", tabs("Bag and gear", "p-tab", t, &of), match t { "gear" => worn(d), "relics" => format!("<div class=\"pane wide\" data-scroll data-k=\"relics\">{}</div>", relics(d, true)), "trade" => trade(d), _ => carried(s, d) })
+    format!("<div class=\"pack\">{}{}</div>", tabs("Bag and gear", "p-tab", t, &of), match t { "gear" => worn(d), "tools" => tools(s, d), "relics" => format!("<div class=\"pane wide\" data-scroll data-k=\"relics\">{}</div>", relics(d, true)), "trade" => trade(d), _ => carried(s, d) })
 }
 fn tab<'a>(s: &'a State, d: &Sheets) -> &'a str { match s.pack.tab.as_str() { "trade" if d.village.is_none() => "bag", "" => if d.village.is_some() && !d.offers.is_empty() { "trade" } else { "bag" }, t => t } }
 pub fn act(s: &mut State, v: &str, a: &str, out: &mut Vec<Out>) -> bool {
@@ -94,6 +116,9 @@ pub fn act(s: &mut State, v: &str, a: &str, out: &mut Vec<Out>) -> bool {
     let mut ask = |a| out.push(Out::Ask(a));
     match (v, it) {
         ("p-tab", _) => s.pack.tab = a.into(),
+        // (UX) Straight to one of its tabs from another sheet; and a tool made from the list of them.
+        ("p-open", _) => { s.pack.tab = one.into(); out.push(Out::Open(crate::ui::Sheet::Pack)); }
+        ("p-make", _) => ask(Ask::Learn(one.into())),
         ("p-bag", Some(i)) => s.pack.pick = Some((From::Bag, i)),
         ("p-store", Some(i)) => s.pack.pick = Some((From::Store, i)),
         ("p-eat", Some(i)) => ask(Ask::EatItem(i)),

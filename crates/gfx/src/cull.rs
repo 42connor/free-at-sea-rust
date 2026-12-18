@@ -46,14 +46,26 @@ pub fn cluster(list: &mut [Instance], m: &ModelInfo) -> Vec<Cluster> {
 #[derive(Clone, Copy, Debug)]
 pub struct Box3 { pub m: Mat4, /// A metre in u, and in depth.
     pub per: f32, pub deep: f32, /// Smaller than this (metres) casts nothing worth drawing here.
-    pub least: f32 }
+    pub least: f32, /// Toward the sun; and how far from the eye the map is looked up at all.
+    pub dir: Vec3, pub reach: f32 }
 pub struct View { pub eye: Vec3, pub fwd: Vec3, /// The four side planes by parts: x's, y's, z's of their normals (pointing in).
     pub planes: [Vec4; 3], /// Distances are multiplied by this to choose a LOD.
     pub lod: f32, /// A radius over a distance smaller than this is under a pixel.
     pub speck: f32, pub shadows: [Option<Box3>; 3], /// The sine of the sun's height.
     pub sun_y: f32, /// Ground wholly below these heights is hidden by the water over it; or nearly, and needs no care.
-    pub hidden: f32, pub dim: f32 }
+    pub hidden: f32, pub dim: f32, /// The side planes again, opened wider: a shadow that falls outside these is not seen before its map is drawn again.
+    pub cast: [Vec4; 3], /// Whether small models may be drawn as pieces (their pipelines are made).
+    pub fold: bool, /// Nothing that can be shaded lies lower than this.
+    pub floor: f32 }
 pub const SEEN: u8 = 1;
+/// Metres the eye may go before a far shadow map is drawn again.
+const ROOM: f32 = 10.0;
+/// The four side planes (their normals pointing in, by parts) of an eye looking along `fwd` with these tans of its half angles.
+pub fn planes(fwd: Vec3, right: Vec3, up: Vec3, tan_x: f32, tan_y: f32) -> [Vec4; 3] {
+    let side = |v: Vec3, t: f32| (fwd * t + v).normalize_or(fwd);
+    let (a, b, c, d) = (side(right, tan_x), side(-right, tan_x), side(up, tan_y), side(-up, tan_y));
+    [Vec4::new(a.x, b.x, c.x, d.x), Vec4::new(a.y, b.y, c.y, d.y), Vec4::new(a.z, b.z, c.z, d.z)]
+}
 impl View {
     /// Bit 0: in the picture. Bits 1 to 3: in those shadow maps.
     #[inline]
@@ -64,7 +76,14 @@ impl View {
         for (i, b) in self.shadows.iter().enumerate() {
             if let Some(b) = b && r > b.least {
                 let p = b.m.transform_point3(c); let k = r * b.per; let z = r * b.deep;
-                if (p.x - 0.5).abs() < 0.5 + k && (p.y - 0.5).abs() < 0.5 + k && p.z - z < 1.0 && p.z + z > 0.0 { m |= 2 << i; }
+                if (p.x - 0.5).abs() < 0.5 + k && (p.y - 0.5).abs() < 0.5 + k && p.z - z < 1.0 && p.z + z > 0.0 {
+                    // Its shadow runs from it away from the sun to the box's far side: is any of that where the eye looks?
+                    // No farther than to the lowest ground there is.
+                    let end = d - b.dir * (((1.0 - p.z).max(0.0) / b.deep).min((c.y + r - self.floor).max(0.0) / b.dir.y.max(0.05)) + r); let r = r + ROOM;
+                    let (s0, s1) = (self.cast[0] * d.x + self.cast[1] * d.y + self.cast[2] * d.z, self.cast[0] * end.x + self.cast[1] * end.y + self.cast[2] * end.z);
+                    let (a0, a1) = (d.dot(self.fwd), end.dot(self.fwd));
+                    if s0.max(s1).cmpge(Vec4::splat(-r)).all() && a0.max(a1) > -r && a0.min(a1) < b.reach * 1.1 + r { m |= 2 << i; }
+                }
             }
         }
         m
@@ -156,13 +175,13 @@ impl Draws {
             } }
         }
     }
-    fn flush(&mut self, m: &ModelInfo) {
+    fn flush(&mut self, m: &ModelInfo, fold: bool) {
         for (n, l) in m.lods.iter().enumerate() {
             for b in 0..6 {
                 let list = &mut self.sort[n][b];
                 if list.is_empty() { continue; }
                 let thin = b >= CAST && list.iter().any(|i| i.tint[3] < 255);
-                if b != GHOSTS && l.glass.count == 0 && l.pieces > 0 && (l.pieces == 1 || l.pieces as usize * list.len() <= FOLD) {
+                if fold && b != GHOSTS && l.glass.count == 0 && l.pieces > 0 && (l.pieces == 1 || l.pieces as usize * list.len() <= FOLD) {
                     let to = &mut self.fold[if b >= CAST { b - CAST + 1 } else { 0 }][if b == FADING || thin { 2 } else { l.two as usize }];
                     for i in list.drain(..) { let own = i.spare.to_bits() & 0xffff; for p in l.piece..l.piece + l.pieces { to.push(Instance { spare: f32::from_bits(p << 16 | own), ..i }); } }
                     self.near[n][b] = f32::MAX;
@@ -191,7 +210,7 @@ impl Draws {
                 if masks[s as usize] == 0 { continue; }
                 if let Some(set) = &scene.sets[s as usize] && let Some(Copies::Few(l)) = set.groups.get(g as usize).map(|g| &g.copies) { for i in l { self.add(v, m, far, i, set.moving.then_some(&set.root)); } }
             }
-            self.flush(m);
+            self.flush(m, v.fold);
         }
         for (s, &mask) in scene.sets.iter().zip(&masks) {
             let Some(s) = s else { continue };
@@ -217,7 +236,8 @@ impl Draws {
             self.stream.push(Instance::new(Mat4::from_translation(c.origin)));
             if mask & SEEN != 0 { solid(&mut self.solid, &Lod { solid: tri, two: c.two, ..Lod::default() }, false, near, d); }
             // From both sides: those that count are turned from the sun.
-            for k in 0..3 { if mask & 2 << k != 0 { solid(&mut self.shadow[k], &Lod { solid: casts, two: true, ..Lod::default() }, false, 0.0, d); } }
+            // The far map is too coarse to tell the thinned ground from the whole: there whichever is fewer triangles.
+            for k in 0..3 { if mask & 2 << k != 0 { solid(&mut self.shadow[k], &Lod { solid: if k == 2 && c.fair.count < casts.count { c.fair } else { casts }, two: true, ..Lod::default() }, false, 0.0, d); } }
         }
         for (l, m) in hand.by_model.iter().zip(&scene.models) {
             let Some(lod) = m.lods.first() else { continue };
@@ -269,7 +289,7 @@ mod tests {
     fn view() -> View {
         // Looking along +x from the origin, 90 degrees each way.
         let s = std::f32::consts::FRAC_1_SQRT_2;
-        View { eye: Vec3::ZERO, fwd: Vec3::X, planes: [Vec4::splat(s), Vec4::new(0.0, 0.0, s, -s), Vec4::new(s, -s, 0.0, 0.0)], lod: 1.0, speck: 0.0, shadows: [None; 3], sun_y: 0.5, hidden: f32::MIN, dim: f32::MIN }
+        View { eye: Vec3::ZERO, fwd: Vec3::X, planes: [Vec4::splat(s), Vec4::new(0.0, 0.0, s, -s), Vec4::new(s, -s, 0.0, 0.0)], lod: 1.0, speck: 0.0, shadows: [None; 3], sun_y: 0.5, hidden: f32::MIN, dim: f32::MIN, cast: planes(Vec3::X, Vec3::Z, Vec3::Y, 2.0, 2.0), fold: true, floor: -1e4 }
     }
     #[test]
     fn only_what_is_ahead_and_near_enough_is_drawn_and_at_its_level() {
@@ -286,6 +306,23 @@ mod tests {
         l.clear(); l.push(ModelId(0), Instance::at(Vec3::new(19.0, 0.0, 0.0), 0.0, 1.0));
         d.gather(&scene, &view(), &l, &DrawList::default());
         assert_eq!(d.solid.iter().map(|d| (d.pipe, d.count)).collect::<Vec<_>>(), [(5, 2)]);
+    }
+    #[test]
+    fn what_shades_nothing_seen_is_not_drawn_into_a_map() {
+        // The sun in the east (+x) and low; the eye at the origin looks north (+z), 45 degrees each way.
+        let dir = Vec3::new(0.94, 0.34, 0.0).normalize(); let right = Vec3::Y.cross(dir).normalize(); let up = dir.cross(right);
+        let (per, deep) = (0.5 / 400.0, 1.0 / 1200.0);
+        let row = |v: Vec3, w: f32| Vec4::new(v.x, v.y, v.z, w);
+        let m = Mat4::from_cols(row(right * per, 0.5), row(-up * per, 0.5), row(-dir * deep, 0.6), Vec4::W).transpose();
+        let b = Box3 { m, per, deep, least: 0.5, dir, reach: 340.0 };
+        let v = View { fwd: Vec3::Z, planes: planes(Vec3::Z, Vec3::X, Vec3::Y, 1.0, 0.6), cast: planes(Vec3::Z, Vec3::X, Vec3::Y, 1.4, 1.0), shadows: [None, None, Some(b)], ..view() };
+        let casts = |p: Vec3| v.mask(p, 5.0) & 8 != 0;
+        // Ahead; east of the view (its shadow falls west, into it); west of it (falls away); behind; and far beyond the map's reach.
+        assert!(casts(Vec3::new(0.0, 5.0, 100.0)) && casts(Vec3::new(250.0, 5.0, 100.0)));
+        assert!(!casts(Vec3::new(-250.0, 5.0, 60.0)) && !casts(Vec3::new(0.0, 5.0, -80.0)) && !casts(Vec3::new(-30.0, 5.0, 395.0)));
+        // Far to the east it still shades what is seen when the ground may lie deep, but not when it lies just under it.
+        let flat = View { floor: 0.0, ..v };
+        assert!(casts(Vec3::new(700.0, 5.0, 100.0)) && flat.mask(Vec3::new(160.0, 5.0, 100.0), 5.0) & 8 != 0 && flat.mask(Vec3::new(700.0, 5.0, 100.0), 5.0) & 8 == 0);
     }
     #[test]
     fn a_length_survives_its_half() {
@@ -312,7 +349,7 @@ mod tests {
         let scene = Scene::new(infos);
         let mut l = DrawList::default(); let mut d = Draws::default();
         for i in 0..20000 { let a = i as f32 * 0.77; let r = 5.0 + (i % 300) as f32; l.push(ModelId((i % 40) as u16), Instance::at(Vec3::new(a.cos() * r, 0.0, a.sin() * r), a, 1.0)); }
-        let b = |w: f32| Some(Box3 { m: Mat4::from_scale_rotation_translation(Vec3::splat(0.5 / w), glam::Quat::IDENTITY, Vec3::splat(0.5)), per: 0.5 / w, deep: 0.5 / w, least: 0.0 });
+        let b = |w: f32| Some(Box3 { m: Mat4::from_scale_rotation_translation(Vec3::splat(0.5 / w), glam::Quat::IDENTITY, Vec3::splat(0.5)), per: 0.5 / w, deep: 0.5 / w, least: 0.0, dir: Vec3::Y, reach: w });
         let v = View { shadows: [b(20.0), b(90.0), b(380.0)], ..view() };
         let mut best = f32::MAX;
         for _ in 0..200 { let t = std::time::Instant::now(); d.gather(&scene, &v, &l, &DrawList::default()); best = best.min(t.elapsed().as_secs_f32() * 1e3); }

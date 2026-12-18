@@ -1,5 +1,5 @@
 //! What is built, met by a body or a look: floors stood on, walls walked into, the part a ray strikes, the dry rooms.
-use super::{index::{EDGE, FILL, FLOOR, Index, SIDES, cell_of, foot, part_slot, solid}, shape::{ROOF_RISE, Sh, shape, turned, unturned}, *};
+use super::{index::{EDGE, FILL, FLOOR, Index, SIDES, cell_of, foot, part_slot, solid}, shape::{ROOF_RISE, Sh, shape_of, turned, unturned}, *};
 use crate::solid::On;
 
 const H: f32 = CELL / 2.0;
@@ -67,7 +67,7 @@ impl Structure {
         self.touching(cell_of(q), |n, p| {
             if got.is_some() || (!marks && !solid(p)) || spec(p.id).walk == Walk::None || self.hatch(n) { return; }
             let l = unturned(p.turn, q - foot(p.cell));
-            if shape(p.id).iter().any(|s| !s.leaf && s.holds(l)) { got = Some(n); }
+            if shape_of(p).iter().any(|s| !s.leaf && s.holds(l)) { got = Some(n); }
         });
         got
     }
@@ -87,7 +87,7 @@ impl Structure {
                 let l = unturned(p.turn, q - foot(at));
                 if let Some(h) = climb(p.id, l.x) { offer(base + h, STRIDE, On::Stair); }
                 else if spec(p.id).walk != Walk::None {
-                    for s in shape(p.id) { if !s.leaf && l.x >= s.lo.x && l.x <= s.hi.x && l.z >= s.lo.z && l.z <= s.hi.z { offer(base + s.top(l.x), if s.ramp.is_some() { 0.2 } else { 0.0 }, On::Deck); } }
+                    for s in shape_of(p) { if !s.leaf && l.x >= s.lo.x && l.x <= s.hi.x && l.z >= s.lo.z && l.z <= s.hi.z { offer(base + s.top(l.x), if s.ramp.is_some() { 0.2 } else { 0.0 }, On::Deck); } }
                 }
             }
         }
@@ -108,7 +108,7 @@ impl Structure {
                     let edge = spec(p.id).slot == Slot::Edge;
                     // The deck a stair comes up to is stepped onto from it, not walked into.
                     if spec(p.id).slot == Slot::Floor && at.y > p.cell.y as f32 * RISE - 1.1 && self.landing(p.cell) { continue; }
-                    for s in shape(p.id) {
+                    for s in shape_of(p) {
                         let l = unturned(p.turn, at - foot(p.cell));
                         if let Some((a, b)) = in_the_way(p.id, s, l.y) {
                             if let Some(v) = clear(a, b, l, r, h, edge) { at += turned(p.turn, v) * 1.0005; moved = true; }
@@ -140,7 +140,7 @@ impl Structure {
         // Never more cells than the box is long, whatever the ray.
         let most = (ix.hi - ix.lo).element_sum().saturating_add(16);
         for _ in 0..most {
-            self.touching(c, |n, p| for s in shape(p.id) {
+            self.touching(c, |n, p| for s in shape_of(p) {
                 if let Some((t, w)) = s.ray(unturned(p.turn, o - foot(p.cell)), unturned(p.turn, d)) { if t <= far && best.is_none_or(|b| t < b.0) { best = Some((t, turned(p.turn, w), n)); } }
             });
             let t = vec3(next(c.x, step.x, size.x, o.x, inv.x), next(c.y, step.y, size.y, o.y, inv.y), next(c.z, step.z, size.z, o.z, inv.z));

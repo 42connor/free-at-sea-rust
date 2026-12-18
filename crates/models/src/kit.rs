@@ -15,6 +15,7 @@ use glam::{Mat4, Vec3, vec2, vec3};
 pub(crate) mod bits;
 pub(crate) mod steps;
 mod build;
+mod fence;
 mod fit;
 mod live;
 #[cfg(test)]
@@ -34,7 +35,7 @@ pub fn made(id: PartId) -> (u8, u8) {
         Floor | Wall | Window | Door | Rail => (4, 0),
         Roof => (5, 0),
         Float | Flowers => (3, 0),
-        Stair | Hull | Glass | Post | Lamp | Awning | Pane | Glassfloor | Ladder | Gate | Vines => (2, 0),
+        Stair | Hull | Glass | Post | Lamp | Awning | Pane | Glassfloor | Ladder | Gate | Vines | Brickwall | Smelter => (2, 0),
         Solar | Wind | Wave | Battery | Desal | Bed | Mussel | Kelp | Pen | Dock | Mast | Beacon => (1, 3),
         _ => (1, 0),
     }
@@ -54,10 +55,11 @@ fn draw(p: &mut P, id: PartId, style: u8, mark: u8) {
         _ => fit::draw(p, id, style),
     }
 }
-pub fn add(l: &mut Library) { make(l, jobs(), steps::KIT); }
+pub fn add(l: &mut Library) { make(l, jobs(), steps::KIT); fence::add(l); }
 fn jobs() -> Vec<Job> {
     let mut jobs: Vec<Job> = vec![];
     for &id in PartId::ALL {
+        if crate::works::owns(id) || id == PartId::Fence { continue; } // drawn in works.rs, and in fence.rs
         let (styles, marks) = made(id);
         for s in 0..styles { for m in (0..=marks).filter(|m| *m != 1) { jobs.push(one(id, s, m)); } }
     }
@@ -221,6 +223,8 @@ fn relic(p: &mut P, r: Relic) {
             p.at(put(vec3(-0.05, 0.0, 0.0)), |p| p.lathe(&[(0.1, 0.0), (0.135, 0.04), (0.12, 0.11), (0.1, 0.14)], 9, Ink::matte(0x8A7A62)));
             p.hoop_of(vec3(-0.043, 0.21, 0.0), 0.088, 0.012, 0.02, 14, 6, brass);
         }
+        // (BOSSES) The trophies are made in boss.rs, which names them after this: here only the stand each sits on.
+        _ => p.block(vec3(0.0, 0.02, 0.0), vec3(0.22, 0.04, 0.12), 0.012, wood(c::LARCH_DK)),
     }
 }
 /// How high a plinth's top is.
@@ -230,7 +234,7 @@ pub const PLINTH: f32 = 1.0;
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn lib() -> Library { let mut l = Library::default(); add(&mut l); l }
+    fn lib() -> Library { let mut l = Library::default(); add(&mut l); crate::works::add(&mut l); l }
     #[test]
     fn sound() { let l = lib(); look::sound(&jobs(), crate::kit::steps::KIT, &l, |_| false); }
     #[test] #[ignore]

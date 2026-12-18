@@ -15,6 +15,8 @@ pub fn make(s: Species) -> Option<Model> {
         Species::KingCrab => crab(&Crab { wide: 0.26, long: 0.95, high: 0.4, leg: 2.1, claw: 1.15, shell: rgb(0.5, 0.06, 0.025), spot: rgb(0.8, 0.35, 0.2), tips: rgb(0.75, 0.6, 0.45), spines: 26, pairs: 3, thick: 0.062 }),
         Species::SpinyLobster => lobster(0.42, rgb(0.42, 0.14, 0.05), rgb(0.9, 0.72, 0.36), rgb(0.5, 0.18, 0.06), false),
         Species::Lobster => lobster(0.48, rgb(0.018, 0.035, 0.1), rgb(0.16, 0.22, 0.4), rgb(0.6, 0.12, 0.05), true),
+        // A ghost crab: the colour of the sand it runs on, high on its legs, its eyes on stalks.
+        Species::BeachCrab => crab(&Crab { wide: 0.11, long: 0.82, high: 0.46, leg: 0.8, claw: 0.7, shell: rgb(0.56, 0.45, 0.28), spot: rgb(0.72, 0.62, 0.42), tips: rgb(0.8, 0.74, 0.6), spines: 0, pairs: 4, thick: 0.04 }),
         Species::Turtle => turtle(), _ => return None,
     })
 }

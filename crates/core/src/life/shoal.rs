@@ -19,7 +19,7 @@ impl Life {
         for a in &self.animals {
             if self.threats.len() >= 32 { break; }
             let k = kind(a.species);
-            let hunts = matches!(k.way, Way::Pod | Way::Seal | Way::Shark | Way::Whale) || matches!(a.species, Species::Tuna | Species::Sailfish | Species::Barracuda | Species::Hammerhead) || (k.way == Way::Bird && a.pos.y < 0.5);
+            let hunts = matches!(k.way, Way::Pod | Way::Seal | Way::Shark | Way::Whale) || matches!(a.species, Species::Tuna | Species::Sailfish | Species::Barracuda | Species::Hammerhead | Species::Swordfish | Species::GiantGrouper) || (k.way == Way::Bird && a.pos.y < 0.5);
             if hunts && a.pos.distance_squared(c.p.pos) < 90.0 * 90.0 { self.threats.push((a.pos, 1.6 + k.size * 0.55)); }
         }
     }

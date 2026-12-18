@@ -228,7 +228,7 @@ fn shore(land: &Land) -> Option<(Vec3, f32)> {
     let p = at + ahead(yaw) * 60.0; let h = s.land.height(p.x, p.z);
     for d in [0.5, 2.0, 6.0] { let mut b = Body::new(p.with_y(h - d)); for _ in 0..60 { s.step(&mut b, 1.0 / 30.0, &still()); } assert!(b.pos.y > s.land.height(b.pos.x, b.pos.z) - 0.3 && b.floor.is_some(), "{d}: {} {h}", b.pos); }
 }
-#[test] fn slides_off_what_is_too_steep_and_cannot_walk_up_it() {
+#[test] fn creeps_up_what_is_too_steep_to_walk_and_holds_on() {
     let mut s = Sea::coast(); let mut tried = 0;
     for k in 0..40_000 {
         let (x, z) = (((k % 200) as f32 - 100.0) * 7.0, ((k / 200) as f32 - 100.0) * 7.0);
@@ -236,8 +236,13 @@ fn shore(land: &Land) -> Option<(Vec3, f32)> {
         let up = |x: f32, z: f32| { let e = 0.4; vec3(s.land.height(x + e, z) - s.land.height(x - e, z), 0.0, s.land.height(x, z + e) - s.land.height(x, z - e)) / (2.0 * e) };
         let n = up(x, z); let y = s.land.height(x, z); if y < 6.0 || !(1.8..4.0).contains(&n.length()) { continue; }
         let d = n.normalize(); if (-6..=6).any(|m| { let q = d * m as f32 * 0.5; !(1.7..5.0).contains(&up(x + q.x, z + q.z).length()) }) || !s.land.posts(vec3(x, y, z), 4.0).is_empty() { continue; }
+        // Not walked up: crept up on hands and feet, a quarter as fast.
         let mut b = Body::new(vec3(x, y + 0.02, z)); for _ in 0..45 { s.step(&mut b, 1.0 / 30.0, &go(yaw_of(d))); }
-        assert!(b.pos.y < y + 0.3, "walked up a cliff at {x} {z}: {y} to {}", b.pos.y); tried += 1; if tried > 30 { break; }
+        assert!(b.pos.y < y + 1.5 * WALK * CREEP + 0.3, "walked up a cliff at {x} {z}: {y} to {}", b.pos.y);
+        assert!(b.climbing() && b.pos.y > y + 0.5, "did not climb at {x} {z}: {y} to {} {:?}", b.pos.y, b.floor);
+        // And left alone there, they hold on.
+        let at = b.pos; for _ in 0..60 { s.step(&mut b, 1.0 / 30.0, &still()); } assert!(b.pos.distance(at) < 0.05, "slipped at {x} {z}");
+        tried += 1; if tried > 30 { break; }
     }
     eprintln!("{tried} steep faces tried");
 }
@@ -267,4 +272,75 @@ fn shore(land: &Land) -> Option<(Vec3, f32)> {
         }
         assert!(ashore || stood > 5.0, "{hz}: hardly aboard, {stood} s");
     } }
+}
+/// Level dry ground well over the sea, to dig in.
+fn field(land: &Land) -> Option<Vec3> {
+    (0..40_000).map(|k| (((k % 200) as f32 - 100.0) * 7.0, ((k / 200) as f32 - 100.0) * 7.0)).find_map(|(x, z)| {
+        let y = land.height(x, z); if !(9.0..30.0).contains(&y) || !land.posts(vec3(x, y, z), 9.0).is_empty() { return None; }
+        (-4..=4).all(|i| (-4..=4).all(|j| (land.height(x + i as f32 * 1.5, z + j as f32 * 1.5) - y).abs() < 0.9 && !land.in_cave(vec3(x, y - 3.0, z)))).then_some(vec3(x, y, z))
+    })
+}
+/// A pit `deep` under `top`, round, its walls at `slope` degrees: the balls a cone is made of. Gives the middle of its floor.
+fn pit(land: &mut Land, top: Vec3, deep: f32, slope: f32) -> Vec3 {
+    let k = (90.0 - slope).to_radians().sin(); let r0 = 0.9; let low = top.y - deep + r0;
+    for n in 0..((deep + 3.0) / 0.08) as u32 { let c = n as f32 * 0.08; land.take(crate::land::Dig { at: [top.x, low + c, top.z], r: r0 + c * k, ..Default::default() }); }
+    top.with_y(top.y - deep)
+}
+#[test] fn climbs_out_of_a_pit_on_all_fours_at_a_quarter_of_a_walk() {
+    for hz in [10.0, 30.0, 60.0, 144.0] { for a in 0..6 {
+        let mut s = Sea::coast(); let Some(top) = field(&s.land) else { eprintln!("no level ground in this sea: not tested"); return };
+        let floor = pit(&mut s.land, top, 4.0, 70.0); let dt = 1.0 / hz; let yaw = a as f32 * 1.05;
+        let mut b = Body::new(floor + Vec3::Y * 0.3); for _ in 0..hz as u32 { s.step(&mut b, dt, &still()); }
+        assert!(b.floor.is_some() && b.pos.y < top.y - 3.3, "{hz}: stands at the bottom, {} under", top.y - b.pos.y);
+        let (mut t, mut crept, mut fastest, mut on) = (0.0, 0.0, 0.0f32, 0.0);
+        while t < 40.0 && b.pos.y < top.y - 0.3 {
+            let was = b.pos; s.step(&mut b, dt, &Input { run: true, ..go(yaw) }); t += dt;
+            if b.climbing() { on += dt; crept += b.pos.distance(was); fastest = fastest.max(b.pos.distance(was) / dt); assert!(b.eye().distance(was + (b.eye() - b.pos)) < 0.5); }
+            assert!(!s.land.solid(b.pos + Vec3::Y * 0.9), "{hz} {a}: in the ground at {}", b.pos - top);
+        }
+        assert!(t < 40.0, "{hz} {a}: still {} down after {t} s, {:?}", top.y - b.pos.y, b.floor);
+        // Slow, and no faster for running.
+        let pace = WALK * CREEP; assert!(on > 2.0 && fastest < pace * 1.25 && crept / on > pace * 0.6, "{hz} {a}: {} m/s on the face over {on} s, at most {fastest}", crept / on);
+        for _ in 0..(2.0 * hz) as u32 { s.step(&mut b, dt, &go(yaw)); } assert!(b.floor.is_some() && !b.climbing() && b.pos.y > top.y - 0.9 && b.lives == 3, "{hz} {a}: walks off, {:?}", b.pos - top);
+    } }
+}
+#[test] fn hunger_slows_the_climb_and_a_jump_pushes_off() {
+    let mut s = Sea::coast(); let Some(top) = field(&s.land) else { eprintln!("no level ground in this sea: not tested"); return };
+    let floor = pit(&mut s.land, top, 6.0, 70.0); let dt = 1.0 / 60.0;
+    let up = |s: &mut Sea, fed: f32| { let mut b = Body::new(floor + Vec3::Y * 0.3); b.fed = fed; for _ in 0..240 { s.step(&mut b, dt, &go(0.0)); b.fed = fed; } assert!(b.climbing(), "{:?}", b.pos - top); let y = b.pos.y; for _ in 0..60 { s.step(&mut b, dt, &go(0.0)); } (b.pos.y - y, b) };
+    let (full, mut b) = up(&mut s, 100.0); let (faint, _) = up(&mut s, HUNGRY - 5.0);
+    assert!((faint / full - FAINT).abs() < 0.06 && full > 0.5, "{full} {faint}");
+    // Held on, they stay; a jump throws them off the face, and they come down on the floor of it unhurt.
+    let at = b.pos; for _ in 0..90 { s.step(&mut b, dt, &still()); } assert!(b.climbing() && b.pos.distance(at) < 0.02);
+    b.jump(); s.step(&mut b, dt, &still()); assert!(!b.climbing() && b.vel.y > 3.0 && flat(b.vel).x < -1.5, "{}", b.vel);
+    for _ in 0..240 { s.step(&mut b, dt, &still()); } assert!(b.lives == 3 && (b.floor.is_some() || b.climbing()));
+    // Backing off it is let down quicker than it was climbed.
+    let (_, mut b) = up(&mut s, 100.0); let y = b.pos.y; for _ in 0..30 { s.step(&mut b, dt, &Input { walk: vec2(0.0, -1.0), ..still() }); } assert!(y - b.pos.y > full * 0.5 * 1.5, "{}", y - b.pos.y);
+}
+#[test] fn cannot_climb_what_hangs_over() {
+    for a in 0..5 {
+        let mut s = Sea::coast(); let Some(top) = field(&s.land) else { eprintln!("no level ground in this sea: not tested"); return };
+        // A round room under the ground, shut: its walls lean in over the head from half way up.
+        let mid = top - Vec3::Y * 4.5; s.land.take(crate::land::Dig { at: mid.to_array(), r: 3.0, ..Default::default() }); let dt = 1.0 / 60.0; let yaw = a as f32 * 1.3;
+        let mut b = Body::new(mid - Vec3::Y * 2.6); let mut high = b.pos.y;
+        for k in 0..60 * 30 { if k % 200 == 150 { b.jump(); } s.step(&mut b, dt, &go(yaw)); high = high.max(b.pos.y); assert!(b.pos.distance(mid) < 3.3 && !s.land.solid(b.pos + Vec3::Y * 0.9), "{a}: out at {}", b.pos - mid); }
+        assert!(high > mid.y - 1.6 && high < mid.y + 0.7, "{a}: got {} over the middle", high - mid.y);
+    }
+}
+/// The owner's word is that moving is right as it is: these are what it is made of.
+#[test] fn walking_running_and_jumping_are_as_they_were() {
+    assert_eq!([WALK, RUN, SWIM, DIVE, LEAP, RISING, CUT, FALLING, STEP, DROP, STEEP, COYOTE, BUFFER], [3.8, 6.6, 3.3, 4.0, 5.5, 13.0, 34.0, 19.0, 0.45, 0.5, 1.4, 0.15, 0.2]);
+    let mut s = Sea::new(); s.calm = 0.0; let dt = 1.0 / 60.0; let b = aboard(&mut s, dt); let yaw = s.works.home().unwrap().yaw;
+    let top = |s: &mut Sea, i: Input| { let mut b = b.clone(); let mut v = 0.0f32; for _ in 0..20 { s.step(&mut b, dt, &i); v = v.max(flat(b.vel).length()); } (v, b.gait) };
+    let (v, g) = top(&mut s, go(yaw)); assert!((v - WALK).abs() < 0.02 && g.along > WALK * 0.8 && g.across.abs() < 0.1, "{v} {g:?}");
+    let (v, _) = top(&mut s, Input { run: true, ..go(yaw) }); assert!((v - RUN).abs() < 0.02, "{v}");
+    // The same way over the deck each time, the body turned about: backwards, to its right, to its left.
+    let (v, g) = top(&mut s, Input { walk: vec2(0.0, -1.0), yaw: yaw + PI, ..still() }); assert!((v - WALK * 0.8).abs() < 0.02 && g.along < -2.0, "{v} {g:?}");
+    let (v, g) = top(&mut s, Input { walk: vec2(1.0, 0.0), yaw: yaw - PI * 0.5, ..still() }); assert!((v - WALK).abs() < 0.02 && g.across > WALK * 0.8 && g.along.abs() < 0.1, "{v} {g:?}");
+    let (v, g) = top(&mut s, Input { walk: vec2(-1.0, 0.0), yaw: yaw + PI * 0.5, ..still() }); assert!((v - WALK).abs() < 0.02 && g.across < -WALK * 0.8, "{v} {g:?}");
+    // A jump is seen: off the ground by over a metre, with the spring and the landing told.
+    let mut b = b.clone(); let y = b.pos.y; b.jump(); s.step(&mut b, dt, &still()); assert!(b.gait.spring > 0.9 && b.floor.is_none());
+    let (mut high, mut air) = (0.0f32, 0.0f32); for _ in 0..40 { s.step(&mut b, dt, &still()); high = high.max(b.pos.y - y); air = air.max(b.gait.air); }
+    assert!((1.0..1.3).contains(&high) && air > 0.4, "{high} {air}");
+    for _ in 0..30 { s.step(&mut b, dt, &still()); if b.floor.is_some() { break; } } assert!(b.floor.is_some() && b.gait.land > 0.8 && b.gait.air <= 0.3 && !b.gait.aloft, "{:?}", b.gait);
 }

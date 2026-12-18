@@ -15,6 +15,7 @@ fn state(a: &App) -> Value {
         Some(Target::Person(n)) => json!({ "person": n }), Some(Target::Boat(n)) => json!({ "boat": n }),
         Some(Target::Part(s, k, p)) => json!({ "part": p.id(), "structure": s, "n": k }),
         Some(Target::Ground(p, _)) => json!({ "ground": p.to_array() }), Some(Target::Water(p)) => json!({ "water": p.to_array() }),
+        Some(Target::Growth(w)) => json!({ "growth": w.kind.id(), "at": w.pos.to_array() }),
     };
     let mut finds: Vec<_> = g.finds_now().map(|f| (f.pos.distance(b.pos), f)).collect(); finds.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut v = json!({
@@ -51,6 +52,9 @@ pub fn dev_teleport(x: f32, y: f32, z: f32) -> Result<(), JsError> {
     let p = vec3(x, y, z); if !p.is_finite() { return Err(JsError::new("Three numbers")); }
     with(|a| { let b = &mut a.game.body; b.pos = p; b.vel = Vec3::ZERO; b.floor = None; b.mode = Mode::Foot; })
 }
+/// A line as the chat box would send it ("/time set night"): the answers, as [words, tone].
+#[wasm_bindgen]
+pub fn dev_cmd(line: &str) -> Result<String, JsError> { with(|a| json!(crate::ui::hud::chat::run(a, line).iter().map(|(t, tone)| json!([t, format!("{tone:?}")])).collect::<Vec<_>>()).to_string()) }
 #[wasm_bindgen]
 pub fn dev_look(yaw: f32, pitch: f32) -> Result<(), JsError> { if !(yaw + pitch).is_finite() { return Err(JsError::new("Two numbers")); } with(|a| a.look(yaw, pitch)) }
 /// 0 dawn, 0.6 dusk, 0.72 night, 0.93 first light.
@@ -85,6 +89,6 @@ pub fn dev_save() -> Result<(), JsError> { with(|a| a.keep(true)) }
 #[wasm_bindgen]
 pub fn dev_sheet(name: &str) -> Result<(), JsError> {
     use Sheet::*;
-    let s = if name.is_empty() { None } else { Some([Pause, Bench, Chart, Pack, Guide, Parts, Settings, Keys, Saves, Boats].into_iter().find(|s| format!("{s:?}").eq_ignore_ascii_case(name)).ok_or_else(|| JsError::new("No such sheet"))?) };
+    let s = if name.is_empty() { None } else { Some([Pause, Bench, Chart, Pack, Guide, Parts, Settings, Keys, Saves, Boats, Spells].into_iter().find(|s| format!("{s:?}").eq_ignore_ascii_case(name)).ok_or_else(|| JsError::new("No such sheet"))?) };
     with(|a| a.open(s))
 }

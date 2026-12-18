@@ -100,8 +100,9 @@ pub fn make(s: Species) -> Option<Model> {
     let std_xs = [-0.34, -0.27, -0.16, -0.04, 0.09, 0.21, 0.32, 0.41, 0.47];
     let shoal_xs = [-0.34, -0.2, -0.02, 0.16, 0.32, 0.44];
     Some(match s {
-        Sardine | Herring | Silverside => {
-            let (long, d, back, spots) = match s { Sardine => (0.2, 0.094, rgb(0.03, 0.13, 0.2), true), Herring => (0.3, 0.115, rgb(0.04, 0.1, 0.22), false), _ => (0.1, 0.075, rgb(0.2, 0.3, 0.22), false) };
+        Sardine | Herring | Silverside | Lanternfish => {
+            let lantern = s == Lanternfish;
+            let (long, d, back, spots) = match s { Sardine => (0.2, 0.094, rgb(0.03, 0.13, 0.2), true), Herring => (0.3, 0.115, rgb(0.04, 0.1, 0.22), false), Lanternfish => (0.13, 0.11, rgb(0.02, 0.025, 0.05), false), _ => (0.1, 0.075, rgb(0.2, 0.3, 0.22), false) };
             let form = [[-0.37, d * 0.22, -d * 0.22, 0.008], [-0.25, d * 0.5, -d * 0.55, 0.022], [-0.05, d * 0.92, -d * 1.02, 0.04], [0.14, d, -d * 1.12, 0.045], [0.32, d * 0.82, -d * 0.85, 0.04], [0.43, d * 0.45, -d * 0.55, 0.024], [0.5, -d * 0.02, -d * 0.1, 0.004]];
             let skin = |x: f32, e: f32| {
                 if x > 0.3 && x < 0.345 && e < 0.5 { return mix(SILVER, back, 0.45); }
@@ -109,7 +110,9 @@ pub fn make(s: Species) -> Option<Model> {
                 if e > 0.4 { back * (1.0 + 0.35 * e) } else { mix(rgb(0.9, 0.92, 0.92), mix(SILVER, back, 0.16), sm(-0.8, 0.3, e)) }
             };
             Fish { long, form: &form, xs: &shoal_xs, seams: &[&|_| 0.4], divs: &[2, 1], skin: &skin, tail: Tail::Fork, th: 0.115, back: &[(0.06, -0.07, 0.07, 0.8)], belly: &[(-0.16, -0.3, 0.025, 0.4)], fins: &|_, _, _| mix(SILVER, back, 0.4), side: (0.28, -0.6, 0.09, 0.5), pelvic: (0.0, 0.0), eye: (0.4, 0.15, 0.025, SILVER),
-                more: &|c, s| if spots && c.q == 0 { for k in 0..5 { c.mark(s, 0.26 - k as f32 * 0.085, 0.3, 0.013, 0.013, 0.0, 4, DARK); } } }.model()
+                more: &|c, s| { if spots && c.q == 0 { for k in 0..5 { c.mark(s, 0.26 - k as f32 * 0.085, 0.3, 0.013, 0.013, 0.0, 4, DARK); } }
+                    // A lanternfish carries its lights along its belly.
+                    if lantern { let n = c.n(7, 4, 3); c.of(fas_draw::Mat::Glow, |c| for k in 0..n { c.mark(s, 0.36 - k as f32 * 0.6 / n as f32, -0.7, 0.02, 0.028, 0.0, 4, rgb(0.35, 0.9, 1.0)); }); } } }.model()
         }
         Anthias => {
             let form = [[-0.34, 0.04, -0.04, 0.014], [-0.2, 0.09, -0.085, 0.04], [0.0, 0.14, -0.13, 0.06], [0.2, 0.145, -0.13, 0.065], [0.36, 0.1, -0.09, 0.05], [0.46, 0.04, -0.045, 0.026], [0.5, 0.0, -0.01, 0.005]];
@@ -206,12 +209,13 @@ pub fn make(s: Species) -> Option<Model> {
                 side: (0.15, -0.15, 0.15, 0.2), pelvic: (0.12, 0.12), eye: (0.3, 0.3, 0.027, rgb(0.3, 0.3, 0.28)),
                 more: &|c, s| if c.q == 0 { c.mark(s, -0.17, 0.5, 0.055, 0.06, 0.0, 8, rgb(1.0, 1.0, 0.98)); c.mark(s, -0.17, 0.5, 0.038, 0.042, 0.0, 8, DARK); for k in 0..4 { let x = 0.17 - 0.085 * k as f32; c.line(s, &[[x, -0.5], [x - 0.06, 0.1], [x - 0.1, 0.6]], 0.008, 3, rgb(0.55, 0.5, 0.35)); } } }.model()
         }
-        Grouper => {
+        Grouper | GiantGrouper => {
+            let giant = s == GiantGrouper;
             let form = [[-0.35, 0.065, -0.06, 0.035], [-0.22, 0.11, -0.1, 0.06], [-0.04, 0.15, -0.14, 0.085], [0.14, 0.158, -0.155, 0.1], [0.28, 0.13, -0.145, 0.098], [0.39, 0.075, -0.115, 0.08], [0.46, 0.025, -0.08, 0.055], [0.495, -0.015, -0.055, 0.03], [0.5, -0.03, -0.045, 0.015]];
-            let (br, tan) = (rgb(0.14, 0.07, 0.035), rgb(0.56, 0.42, 0.27));
+            let (br, tan) = if giant { (rgb(0.05, 0.055, 0.04), rgb(0.3, 0.31, 0.2)) } else { (rgb(0.14, 0.07, 0.035), rgb(0.56, 0.42, 0.27)) };
             let bars = [(0.2, 0.28), (0.04, 0.12), (-0.11, -0.03), (-0.24, -0.17)];
             let low = |x: f32| 0.2 + 0.6 * (x - 0.28);
-            Fish { long: 0.75, form: &form, xs: &[-0.34, -0.31, -0.24, -0.17, -0.11, -0.03, 0.04, 0.12, 0.2, 0.28, 0.34, 0.4, 0.45, 0.485], seams: &[&|_| -0.5, &low, &|x| low(x) + 0.3], divs: &[2, 2, 1, 2],
+            Fish { long: if giant { 2.3 } else { 0.75 }, form: &form, xs: &[-0.34, -0.31, -0.24, -0.17, -0.11, -0.03, 0.04, 0.12, 0.2, 0.28, 0.34, 0.4, 0.45, 0.485], seams: &[&|_| -0.5, &low, &|x| low(x) + 0.3], divs: &[2, 2, 1, 2],
                 skin: &|x, e| {
                     if x < -0.24 && x > -0.31 && e > low(x) { return DARK; }
                     if x > 0.28 && e > low(x) && e < low(x) + 0.3 { return br; }
@@ -219,7 +223,7 @@ pub fn make(s: Species) -> Option<Model> {
                     if e > -0.5 && bars.iter().any(|b| x > b.0 && x < b.1) { br * m * 1.4 } else { counter(tan * 0.8, tan, rgb(0.8, 0.7, 0.55), e) * m }
                 },
                 tail: Tail::Round, th: 0.12, back: &[(0.22, -0.06, 0.06, 0.35), (-0.07, -0.29, 0.065, 0.0)], belly: &[(-0.13, -0.27, 0.06, 0.0)],
-                fins: &|f, v, u| if f == Fin::Tail && v > 0.8 || u > 0.8 { rgb(0.65, 0.55, 0.35) } else if stripe(v * 6.0, 0.5) { br * 1.6 } else { tan * 0.7 },
+                fins: &|f, v, u| if f == Fin::Tail && v > 0.8 || u > 0.8 { if giant { rgb(0.7, 0.6, 0.15) } else { rgb(0.65, 0.55, 0.35) } } else if stripe(v * 6.0, 0.5) { br * 1.6 } else { tan * 0.7 },
                 side: (0.17, -0.35, 0.16, 0.2), pelvic: (0.16, 0.1), eye: (0.37, 0.62, 0.018, rgb(0.75, 0.45, 0.15)),
                 more: &|c, s| if c.q == 0 { c.line(s, &[[0.497, 0.0], [0.45, -0.18], [0.39, -0.35], [0.345, -0.42]], 0.012, 7, rgb(0.06, 0.03, 0.02)); } }.model()
         }
@@ -318,6 +322,18 @@ pub fn make(s: Species) -> Option<Model> {
                         c.grid(&p, false, face < 0.0, &|r, v| { let spot = rows == 4 && (r.floor() as i32 * 3 + v.floor() as i32 * 5) % 7 < 2; mix(rgb(0.03, 0.08, 0.5), rgb(0.01, 0.015, 0.08), if spot { 1.0 } else { v / rows as f32 * 0.4 }) });
                     }
                     if c.q < 2 { c.both(|c| c.tube(&[vec3(0.15, -0.06, 0.012), vec3(0.06, -0.085, 0.016), vec3(-0.06, -0.1, 0.016)], 3, &|t| 0.004 * (1.0 - t * 0.7), &|_, _| bk)); c.crest((-0.25, -0.29), 2, 1.0, &|x| s.top(x), &|t| 0.04 * (1.0 - t), 0.6, 0.003, &|_, _| bk); }
+                } }.model()
+        }
+        // A swordfish: the bill a third of it and flat as a blade, a stiff sickle of a fin, no sail.
+        Swordfish => {
+            let form = [[-0.4, 0.012, -0.012, 0.01], [-0.33, 0.02, -0.02, 0.014], [-0.2, 0.044, -0.044, 0.028], [-0.04, 0.066, -0.066, 0.044], [0.08, 0.07, -0.07, 0.046], [0.16, 0.058, -0.056, 0.038], [0.21, 0.036, -0.036, 0.024], [0.24, 0.014, -0.016, 0.014], [0.3, 0.005, -0.004, 0.011], [0.5, 0.003, 0.0, 0.002]];
+            let bk = rgb(0.05, 0.04, 0.06);
+            Fish { long: 3.2, form: &form, xs: &[-0.39, -0.33, -0.27, -0.2, -0.13, -0.06, 0.01, 0.08, 0.13, 0.17, 0.21, 0.24, 0.3, 0.4, 0.49], seams: &[&|_| 0.1], divs: &[2, 2],
+                skin: &|x, e| if x > 0.24 { rgb(0.07, 0.07, 0.09) } else if e > 0.1 { mix(bk, rgb(0.2, 0.12, 0.2), sm(0.6, 0.1, e)) } else { mix(rgb(0.8, 0.8, 0.78), rgb(0.4, 0.38, 0.42), sm(-0.7, 0.1, e)) },
+                tail: Tail::Lunate, th: 0.2, back: &[], belly: &[(-0.1, -0.2, 0.06, 0.9)], fins: &|_, _, _| bk * 1.2, side: (0.1, -0.6, 0.13, 0.9), pelvic: (0.0, 0.0), eye: (0.2, 0.2, 0.015, rgb(0.3, 0.45, 0.7)),
+                more: &|c, s| {
+                    c.upright(vec3(0.1, s.top(0.1) - 0.004, 0.0), &[[0.06, 0.0], [0.035, 0.05], [0.0, 0.105], [-0.04, 0.135], [-0.06, 0.13], [-0.05, 0.08], [-0.045, 0.03], [-0.06, 0.0]], Foil::new(c.n(5, 3, 1), c.n(3, 2, 1), 0.012), &|_, _| bk);
+                    if c.q < 2 { c.crest((-0.27, -0.3), 2, 1.0, &|x| s.top(x), &|t| 0.03 * (1.0 - t), 0.6, 0.003, &|_, _| bk); c.both(|c| c.tube(&[vec3(-0.36, 0.0, 0.012), vec3(-0.39, 0.0, 0.03), vec3(-0.42, 0.0, 0.012)], 3, &|t| 0.006 * (t * PI).sin(), &|_, _| bk)); }
                 } }.model()
         }
         FlyingFish => {

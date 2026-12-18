@@ -207,20 +207,26 @@ export const poolChart = (epoch, x0, z0, step, n) => pool.job({ kind: "chart", e
 export const poolPictures = () => pool.job({ kind: "pictures" });
 
 // ── Pipelines made in the background ──
-// A pipeline made the plain way is only compiled when first drawn with, on the browser's own drawing thread, which holds
-// the whole page still for seconds. So each one is also asked for the waiting way, which compiles off that thread; the
-// browser keeps one copy of like pipelines, so the plain one is ready as soon as its twin is. The twins are kept alive.
-const twins = [];
-let waiting = [];
-if (globalThis.GPUDevice?.prototype?.createRenderPipelineAsync) {
+// A pipeline made the plain way is compiled on the browser's own drawing thread, which holds the whole page still for
+// seconds. The waiting way compiles off that thread, but the renderer (wgpu) has no call for it. So the renderer makes
+// its pipelines twice: first as a rehearsal, between dry(true) and dry(false), when each plain making is turned into a
+// waiting one here and the renderer is handed a stand-in that it throws away; then, after pipes() says they are done, in
+// earnest: the browser keeps one copy of like pipelines and compiled shaders, so those are ready at once. The twins are
+// kept alive for that. Asked the plain way with no rehearsal (a change of quality), a pipeline is made as it always was.
+let twins = [], waiting = [], rehearsing = false, standIn = null;
+if (globalThis.GPUDevice?.prototype?.createRenderPipelineAsync && globalThis.GPURenderPipeline) {
 	const P = GPUDevice.prototype, plain = P.createRenderPipeline;
+	standIn = Object.create(GPURenderPipeline.prototype);
 	P.createRenderPipeline = function (d) {
-		try { waiting.push(this.createRenderPipelineAsync(d).then((p) => { twins.push(p); }, () => {})); } catch { /* the plain one says what is wrong */ }
-		return plain.call(this, d);
+		if (!rehearsing) return plain.call(this, d);
+		try { waiting.push(this.createRenderPipelineAsync(d).then((p) => { twins.push(p); if (twins.length > 96) twins.shift(); }, () => {})); } catch { /* the plain one will say what is wrong */ }
+		return standIn;
 	};
 }
-/** Done when every pipeline asked for so far is compiled; never longer than `most` ms. */
+/** Begins or ends a rehearsal. False where pipelines cannot be compiled in the background (WebGL2, an old browser): then there is none. */
+export const dry = (on) => { rehearsing = !!on && !!standIn; return rehearsing; };
+/** Done when every pipeline rehearsed so far is compiled; never longer than `most` ms. */
 export const pipes = async (most) => {
 	const all = waiting; waiting = [];
-	await Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, most))]);
+	if (all.length) await Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, most))]);
 };

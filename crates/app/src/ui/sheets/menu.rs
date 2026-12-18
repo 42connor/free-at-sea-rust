@@ -5,6 +5,28 @@ use crate::settings::{KEYS, Settings};
 use crate::ui::{Out, SaveCard, Sheet, dom::{esc, icon, key_name}};
 
 // ── Pause ──
+/// (UX) The ways out of the pause to where things are had: what the press asks, its drawing, its name, what is behind
+/// it, and its key (an id for `hud::key_word`, or ""). A new sheet (the smelter, the crafting table, spells) gets one
+/// line here and its key shows by itself.
+pub const WAYS: &[(&str, &str, &str, &str, &str)] = &[
+    ("open:bench", "make", "Workbench", "Make tools, gear, boats and plans for parts. Works beside your raft", "bench"),
+    ("open:boats", "boat", "Boats", "Every boat and aircraft: build one, or bring one alongside", "boats"),
+    ("p-open:tools", "hold", "Tools", "The ones you own, and how each of the others is had", ""),
+    ("p-open:bag", "bag", "Bag and gear", "What you carry, what is stowed, what you wear", "pack"),
+    ("open:parts", "build", "Parts", "Decks, walls and machines: put them on the bar to build with", "parts"),
+    ("open:chart", "chart", "Chart", "The seas, your raft, and a mark to steer for", "chart"),
+    ("open:guide", "journal", "Logbook", "The chapters, what was asked of you, the creatures, the pages", "guide"),
+    ("open:spells", "legend", "Spells", "The books you have found, what is enchanted, and the spell ready to cast", "spells"),
+];
+/// (UX) The one thing to do next, as the play screen has it, with how and a way straight to where it is done.
+fn next_up(s: &State) -> String {
+    let Some(d) = s.data.as_ref() else { return String::new() };
+    let (line, how, need, sheet) = &d.next;
+    if line.is_empty() { return String::new(); }
+    let needs: String = need.iter().map(|&(i, n, have)| format!("<span class=\"{}\">{}{} <b class=\"num\">{}</b> of {n}</span>", if have >= n { "met" } else { "short" }, item(i), name(i, n as u32), have.min(999))).collect();
+    let go = match *sheet { "bench" => button("main small", "open:bench", "Open the workbench"), "pack" => button("main small", "p-open:bag", "Open the bag"), "chart" => button("main small", "open:chart", "Open the chart"), "parts" => button("main small", "open:parts", "Open the parts"), "boats" => button("main small", "open:boats", "Open Boats"), _ => String::new() };
+    format!("<article class=\"nextup-card\" data-k=\"next\"><p class=\"from\">{}Next</p><h3>{}</h3>{}{}{go}</article>", icon("goal"), esc(line), if how.is_empty() { String::new() } else { format!("<p class=\"how\">{}</p>", crate::ui::hud::keyed_html(&s.set, how)) }, if needs.is_empty() { String::new() } else { format!("<p class=\"needs\">{needs}</p>") })
+}
 pub fn pause(s: &State) -> String {
     let row = |what: &str, ic: &str, name: &str, about: &str, class: &str| format!("<li><button type=\"button\" class=\"menu-row {class}\" data-do=\"{what}\" data-k=\"{what}\">{}<span><b>{name}</b>{}</span></button></li>", icon(ic), if about.is_empty() { String::new() } else { format!("<small>{about}</small>") });
     let quit = if s.confirm == "quit" { format!("<li class=\"sure\"><p>Leave for the title? Your world is saved first.</p><div class=\"acts\">{}{}</div></li>", button("main", "quit", "Save and leave"), button("", "no", "Stay")) } else { row("sure:quit", "right", "Leave for the title", "", "") };
@@ -15,8 +37,10 @@ pub fn pause(s: &State) -> String {
         format!("<li><button type=\"button\" class=\"menu-row switch\" role=\"switch\" aria-checked=\"{on}\" data-do=\"{}\" data-k=\"creative\"><i></i><span><b>Creative</b><small>{}</small></span></button></li>", if on { "creative:off" } else { "sure:creative:on" }, if on { "All is free and nothing can hurt you. Off, the sea is as hard as before" } else { "Build, make and sail for nothing, and come to no harm" })
     });
     let now = d.filter(|d| !d.chapters.title.is_empty()).map_or(String::new(), |d| { let c = &d.chapters; format!("<article class=\"paper slim\"><p class=\"from\">Chapter {}</p><h3 class=\"display\">{}</h3><p>{}</p><ul class=\"steps\">{}</ul></article>", roman(c.n as usize), esc(&c.title), esc(&c.goal), c.steps.iter().map(super::guide::goal).collect::<String>()) });
-    format!("<div class=\"pane wide\" data-scroll data-k=\"pause\"><ul class=\"menu\">{}{}{}{}{}{}{creative}{quit}</ul>{now}</div>",
-        format_args!("<li><button type=\"button\" class=\"menu-row lead\" data-do=\"resume\" data-k=\"resume\" data-first>{}<span><b>Back to the sea</b></span></button></li>", icon("sea")),
+    // (UX) Where things are had, each with its key, before what is about the game and not in it.
+    let ways: String = if d.is_none() { String::new() } else { format!("<h3 class=\"menu-h\">Where things are</h3><ul class=\"menu ways\">{}</ul><h3 class=\"menu-h\">The game</h3>", WAYS.iter().map(|&(what, ic, name, about, key)| format!("<li><button type=\"button\" class=\"menu-row\" data-do=\"{what}\" data-k=\"{what}\">{}<span><b>{name}</b><small>{about}</small></span>{}</button></li>", icon(ic), if s.set.hints { crate::ui::hud::key_cap(&s.set, key) } else { String::new() })).collect::<String>()) };
+    format!("<div class=\"pane wide\" data-scroll data-k=\"pause\"><ul class=\"menu\">{}</ul>{}{ways}<ul class=\"menu\">{}{}{}{}{}{creative}{quit}</ul>{now}</div>",
+        format_args!("<li><button type=\"button\" class=\"menu-row lead\" data-do=\"resume\" data-k=\"resume\" data-first>{}<span><b>Back to the sea</b></span></button></li>", icon("sea")), next_up(s),
         row("save", "save", "Save", if s.set.autosave { "It also saves by itself" } else { "It does not save by itself: you have that off" }, ""), row("open:settings", "settings", "Settings", "Picture, sound, controls, reading", ""), row("open:keys", "keys", "Keys", "See them and change them", ""), row("open:saves", "chest", "Worlds", "Others you have kept", ""), row("photo", "photo", "Take a picture", "The sea without the words", ""))
 }
 
@@ -86,6 +110,8 @@ pub fn settings(s: &State) -> String {
         "look" => format!("<div class=\"sample wide-view\" aria-hidden=\"true\"><svg viewBox=\"-60 -46 120 52\"><path class=\"cone\" d=\"M0 0L{:.1} {:.1}A44 44 0 0 1 {:.1} {:.1}Z\"/><path d=\"M0 0m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0\"/></svg><p>The sea behind this sheet changes as you do.</p></div>", -44.0 * (s.set.fov.to_radians() * 0.5).sin(), -44.0 * (s.set.fov.to_radians() * 0.5).cos(), 44.0 * (s.set.fov.to_radians() * 0.5).sin(), -44.0 * (s.set.fov.to_radians() * 0.5).cos()),
         _ => String::new(),
     };
+    // (UX) The first steps are shown once; here they can be asked for again.
+    let show = if t == "read" { format!("{show}<div class=\"field steps-again\"><span><b>First steps</b><small>{}</small></span>{}</div>", if s.menu.steps { "They will show when you are back at sea" } else { "Look, move, and where to read what is next: shown once, on a first day" }, button("small", "s-steps", "Show them again")) } else { show };
     let reset = if s.confirm == "reset" { format!("<div class=\"sure\"><p>Put every setting back as it came? Your keys stay.</p><div class=\"acts\">{}{}</div></div>", button("main", "s-reset", "Put them back"), button("", "no", "Keep mine")) } else { button("small", "sure:reset", "Put everything back as it came") };
     format!("<div class=\"settings\">{}<div class=\"pane wide\" data-scroll data-k=\"set-{t}\"><ul class=\"fields\">{rows}</ul>{show}{reset}</div></div>", tabs("Settings", "s-part", t, &of))
 }
@@ -108,8 +134,10 @@ pub fn keys(s: &State) -> String {
         format!("<li class=\"{}\" data-k=\"k-{id}\"><span>{}{}</span>{}<button type=\"button\" class=\"keycap{}\" data-do=\"k-hear:{id}\" data-k=\"k-hear:{id}\" aria-label=\"{}: {}. Press to change\">{}</button></li>", if c.is_empty() { "" } else { "clash" }, k.1, if c.is_empty() { String::new() } else { format!("<small>{}Also: {}</small>", icon("warn"), c.join(", ").to_lowercase()) }, if odd { format!("<button type=\"button\" class=\"undo\" data-do=\"k-one:{id}\" data-k=\"k-one:{id}\" aria-label=\"{}: as it was\" title=\"As it was\">{}</button>", k.1, icon("undo")) } else { String::new() }, if hear { " hear" } else { "" }, k.1, key_name(code(&s.set, id)), if hear { "Press a key".into() } else { esc(&match key_name(code(&s.set, id)) { n if n.is_empty() => "None".into(), n => n }) }) };
     let part = |t: &str, of: &[&str]| if of.is_empty() { String::new() } else { format!("<section><h3>{t}</h3><ul class=\"keys\">{}</ul></section>", of.iter().map(row).collect::<String>()) };
     rest.sort();
+    // (UX) The few that are not bound here, so that every key there is stands on this sheet.
+    let fixed = format!("<section><h3>Always the same</h3><ul class=\"keys\">{}</ul></section>", [("keys", "Hold, out at sea: the keys for what you are doing"), ("boats", "Boats"), ("goals", "The chapter's steps"), ("digits", "A part from the bar"), ("wheel", "The next part of the bar"), ("click", "Work, strike, place"), ("rclick", "Take apart, while building"), ("esc", "Pause")].iter().map(|(id, what)| format!("<li><span>{what}</span><span class=\"keycap fixed\">{}</span></li>", esc(&crate::ui::hud::key_word(&s.set, id)))).collect::<String>());
     let n = KEYS.iter().filter(|k| !clash(&s.set, k.0).is_empty()).count();
-    format!("<div class=\"pane wide\" data-scroll data-k=\"keys\"><div class=\"tools\"><p class=\"{}\">{}</p>{}</div><div class=\"keysets\">{}{}</div><p class=\"quiet tip\">The mouse looks; its buttons work and take apart; its wheel walks the bar, and 1 to 9 pick from it. Some keys do one thing ashore and another at the helm, so two on one key can be meant.</p></div>", if n > 0 { "warn-line" } else { "quiet" }, if n > 0 { format!("{n} share a key with another.") } else { "Press one to change it. Esc leaves it as it is.".into() }, if s.set.keys.is_empty() { String::new() } else if s.confirm == "keys" { format!("<span class=\"acts\">{}{}</span>", button("main small", "k-reset", "Put them all back"), button("small", "no", "Keep mine")) } else { button("small", "sure:keys", "Put them all back") }, GROUPS.iter().map(|g| part(g.0, g.1)).collect::<String>(), part("And", &rest))
+    format!("<div class=\"pane wide\" data-scroll data-k=\"keys\"><div class=\"tools\"><p class=\"{}\">{}</p>{}</div><div class=\"keysets\">{}{}</div><p class=\"quiet tip\">The mouse looks; its buttons work and take apart; its wheel walks the bar, and 1 to 9 pick from it. Some keys do one thing ashore and another at the helm, so two on one key can be meant.</p></div>", if n > 0 { "warn-line" } else { "quiet" }, if n > 0 { format!("{n} share a key with another.") } else { "Press one to change it. Esc leaves it as it is.".into() }, if s.set.keys.is_empty() { String::new() } else if s.confirm == "keys" { format!("<span class=\"acts\">{}{}</span>", button("main small", "k-reset", "Put them all back"), button("small", "no", "Keep mine")) } else { button("small", "sure:keys", "Put them all back") }, GROUPS.iter().map(|g| part(g.0, g.1)).collect::<String>(), part("And", &rest) + &fixed)
 }
 
 // ── Worlds kept ──
@@ -139,7 +167,8 @@ pub fn saves(s: &State) -> String {
 
 #[derive(Default)]
 pub struct Menu { pub part: String, /// The action waiting for a key.
-    pub hear: String }
+    pub hear: String, /// (UX) The first steps have just been asked for again.
+    pub steps: bool }
 pub fn act(s: &mut State, v: &str, a: &str, out: &mut Vec<Out>) -> bool {
     let mut tell = |s: &State| out.push(Out::Settings(s.set.clone()));
     match v {
@@ -152,6 +181,7 @@ pub fn act(s: &mut State, v: &str, a: &str, out: &mut Vec<Out>) -> bool {
         "k-hear" => s.menu.hear = if s.menu.hear == a { String::new() } else { a.into() },
         "k-one" => { s.set.keys.remove(a); tell(s); }
         "k-reset" => { s.set.keys.clear(); tell(s); }
+        "s-steps" => { crate::ui::hud::set_steps_done(false); s.menu.steps = true; }
         _ => return false,
     }
     true

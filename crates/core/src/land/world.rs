@@ -12,8 +12,8 @@ const N: usize = TILE as usize + 1;
 /// A patch of the lattice. Each corner is worked out when it is first asked for, so no one question costs more than its
 /// own few corners. Height, top and underside as bits; a height that is not a number is not worked out yet.
 pub struct Tile { n: [[AtomicU32; 3]; N * N] }
-/// Something solid that stands: its foot, radius, height.
-pub type Post = (glam::Vec3, f32, f32);
+/// Something solid that stands: its foot, radius, height, and which of its chunk's growth it is.
+pub type Post = (glam::Vec3, f32, f32, u32);
 struct Block { tiles: Vec<OnceLock<Box<Tile>>>, posts: Vec<OnceLock<Vec<Post>>> }
 pub struct World { seed: u64, mids: Vec<(SeaId, Vec2)>, dials: Vec<Dial>, seas: Vec<OnceLock<Box<Sea>>>, x0: i32, z0: i32, nx: i32, nz: i32, close: Vec<[u8; 4]>, blocks: Vec<OnceLock<Box<Block>>>, slow: Vec<OnceLock<Vec<OnceLock<Box<Slow>>>>>, ahead: Mutex<super::grow::Ahead>, pub sites: OnceLock<Vec<super::Site>> }
 /// The broad floor at points four metres apart over 64 m: its height and its roll, as `Tile` keeps them.

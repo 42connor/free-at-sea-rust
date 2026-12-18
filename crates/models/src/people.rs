@@ -12,6 +12,8 @@ use glam::{Mat3, Mat4, Quat, Vec3, vec3};
 use std::f32::consts::{PI, TAU};
 mod parts;
 use parts::Part;
+mod moves;
+pub use moves::{Doing, Figure, Grip, What, figure};
 
 pub fn add(l: &mut Library) {
     for (n, p) in Part::ALL.iter().enumerate() { l.add(Name::Body(n as u8), Model { lods: vec![(p.build(0), 11.0), (p.build(1), 40.0), (p.build(2), 320.0)] }); }
@@ -37,6 +39,8 @@ const SIDE: [f32; 2] = [1.0, -1.0];
 /// How a body holds itself, upright and before `root` turns it. Hands and feet are (right, left); a foot is its ankle and how far its toe is up.
 struct Hold {
     root: Mat4, hips: Vec3, yaw: f32, lean: f32, twist: f32, nod: f32, look: f32, breath: f32,
+    /// Leant over to its own right, radians.
+    tilt: f32,
     hands: [Vec3; 2], feet: [(Vec3, f32); 2],
     /// The way a right elbow and a right knee point; the left are their mirrors.
     elbow: Vec3, knee: Vec3,
@@ -81,7 +85,7 @@ fn hold(pose: Pose, f: f32, wide: f32) -> Hold {
     let shift = (f * 0.125).sin();
     let hips = vec3(0.0, 0.912, 0.016 * shift);
     let mut h = Hold {
-        root: Mat4::IDENTITY, hips, yaw: 0.03 * shift, lean: 0.02, twist: -0.03 * shift, nod: 0.02 * (f * 0.25).sin(), look: 0.28 * (f * 0.0625).sin().powi(3) + 0.1 * (f * 0.1875).sin(), breath,
+        root: Mat4::IDENTITY, hips, yaw: 0.03 * shift, lean: 0.02, twist: -0.03 * shift, nod: 0.02 * (f * 0.25).sin(), look: 0.28 * (f * 0.0625).sin().powi(3) + 0.1 * (f * 0.1875).sin(), breath, tilt: 0.0,
         hands: SIDE.map(|s| hips + shoulder(s) + swung(0.05 + 0.012 * breath, 0.22, 0.065 * s)), feet: SIDE.map(|s| (vec3(0.02 - 0.03 * s, 0.09, 0.115 * s), 0.0)), elbow: vec3(-1.0, -0.2, 0.35), knee: vec3(1.0, 0.0, 0.16),
     };
     match pose {
@@ -161,10 +165,14 @@ pub fn pose(look: &Look, pose: Pose, phase: f32) -> Vec<(u8, Mat4, Vec3)> {
     let h = hold(pose, f, wide);
     // Smaller about their own feet; a swimmer stays at the water's face.
     let root = match pose { Pose::Swim => h.root * Mat4::from_scale(Vec3::splat(size)), _ => Mat4::from_scale(Vec3::splat(size)) * h.root };
+    build(look, &h, root, wide, [matches!(pose, Pose::Helm | Pose::Climb) || pose == Pose::Work, matches!(pose, Pose::Helm | Pose::Climb)])
+}
+/// The pieces of somebody held so, under `root`; `shut`: the right hand and the left are fists.
+fn build(look: &Look, h: &Hold, root: Mat4, wide: f32, shut: [bool; 2]) -> Vec<(u8, Mat4, Vec3)> {
     let (coat, legs, flesh, hair) = (hex((look.jacket[0] as u32) << 16 | (look.jacket[1] as u32) << 8 | look.jacket[2] as u32), of(&TROUSERS, look.trousers), skin(look), of(&HAIR, look.hair_tint));
     let mut o = Vec::with_capacity(24);
     let mut put = |p: Part, m: Mat4, c: Vec3| o.push((p as u8, root * m, c));
-    let hips = Mat4::from_rotation_translation(Quat::from_rotation_y(h.yaw) * Quat::from_rotation_z(-h.lean * 0.35), h.hips);
+    let hips = Mat4::from_rotation_translation(Quat::from_rotation_y(h.yaw) * Quat::from_rotation_x(h.tilt) * Quat::from_rotation_z(-h.lean * 0.35), h.hips);
     let chest = hips * Mat4::from_rotation_translation(Quat::from_rotation_y(h.twist) * Quat::from_rotation_z(-h.lean * 0.65), Vec3::Y * WAIST);
     let on = |y: f32| chest * Mat4::from_translation(Vec3::Y * (y - WAIST));
     put(Part::Pelvis, hips, legs);
@@ -195,8 +203,7 @@ pub fn pose(look: &Look, pose: Pose, phase: f32) -> Vec<(u8, Mat4, Vec3)> {
         put(Part::Arm, bone(joint, elbow, front), coat);
         let fore = bone(elbow, wrist, front);
         put(Part::Fore, fore, coat);
-        let shut = matches!(pose, Pose::Helm | Pose::Climb) || (pose == Pose::Work && k == 0);
-        put(match (shut, k) { (false, 0) => Part::HandR, (false, _) => Part::HandL, (true, 0) => Part::FistR, _ => Part::FistL }, fore * Mat4::from_translation(Vec3::Y * -FORE), flesh);
+        put(match (shut[k], k) { (false, 0) => Part::HandR, (false, _) => Part::HandL, (true, 0) => Part::FistR, _ => Part::FistL }, fore * Mat4::from_translation(Vec3::Y * -FORE), flesh);
         let hip = hips.transform_point3(vec3(0.0, -0.005, 0.092 * s));
         let (foot, toe) = h.feet[k];
         let (knee, ankle) = reach(hip, foot, THIGH, SHIN, out(h.knee));

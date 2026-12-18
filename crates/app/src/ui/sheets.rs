@@ -17,6 +17,7 @@ pub(crate) mod menu;
 mod pack;
 mod parts;
 pub(crate) mod talk;
+mod spells;
 use kit::*;
 
 /// What the sheets are drawn from, and what has been picked on each.
@@ -26,29 +27,52 @@ pub struct State {
     /// Something asked twice ("quit", "delete:3"), waiting for its yes.
     confirm: String, said: String, /// The `data-k` to have in sight after the next drawing.
     scroll_to: Option<String>,
-    bench: bench::Bench, chart: chart::ChartView, pack: pack::Pack, guide: guide::Guide, parts: parts::Parts, menu: menu::Menu,
+    bench: bench::Bench, chart: chart::ChartView, pack: pack::Pack, guide: guide::Guide, parts: parts::Parts, menu: menu::Menu, spells: spells::Spells,
+    /// (UX) The two lines under a sheet's title that say what it is for have been shut with the "?".
+    about_shut: bool,
 }
 /// In the bag and on the raft together: both pay.
 pub fn have(d: &Sheets, i: Item) -> u32 { d.bag.iter().chain(&d.store).filter(|b| b.0 == i).map(|b| b.1 as u32).sum() }
 
-const PLAY: [(Sheet, &str, &str, &str, &str); 6] = [(Sheet::Bench, "bench", "Workbench", "make", "bench"), (Sheet::Chart, "chart", "Chart", "chart", "chart"), (Sheet::Pack, "pack", "Pack", "bag", "pack"), (Sheet::Guide, "guide", "Logbook", "journal", "guide"), (Sheet::Parts, "parts", "Parts", "build", "parts"), (Sheet::Boats, "boats", "Boats", "boat", "")];
+const PLAY: [(Sheet, &str, &str, &str, &str); 7] = [(Sheet::Bench, "bench", "Workbench", "make", "bench"), (Sheet::Chart, "chart", "Chart", "chart", "chart"), (Sheet::Pack, "pack", "Pack", "bag", "pack"), (Sheet::Guide, "guide", "Logbook", "journal", "guide"), (Sheet::Parts, "parts", "Parts", "build", "parts"), (Sheet::Boats, "boats", "Boats", "boat", ""), (Sheet::Spells, "spells", "Spells", "legend", "spells")];
 const MENU: [(Sheet, &str, &str, &str, &str); 4] = [(Sheet::Pause, "pause", "Paused", "menu", ""), (Sheet::Settings, "settings", "Settings", "settings", ""), (Sheet::Keys, "keys", "Keys", "keys", ""), (Sheet::Saves, "saves", "Worlds", "chest", "")];
 fn about(s: Sheet) -> &'static (Sheet, &'static str, &'static str, &'static str, &'static str) { PLAY.iter().chain(&MENU).find(|p| p.0 == s).unwrap_or(&MENU[0]) }
 fn named(id: &str) -> Option<Sheet> { PLAY.iter().chain(&MENU).find(|p| p.1 == id).map(|p| p.0) }
 
+/// (UX) What each sheet is for, in two lines: under its title until the "?" shuts it. A new sheet gets its words here.
+fn what_for(s: Sheet) -> &'static str {
+    match s {
+        Sheet::Pause => "Every sheet is reached from here, each with its key. Under them: saving, settings, and the keys themselves.",
+        Sheet::Bench => "Everything that can be made. Make lists the recipes by kind: each says what it takes, what you have, and which bench it wants. Plans is the workbench's tree. At a smelter, Smelter is where you load it, feed the fire and take what it made.",
+        Sheet::Chart => "The seas you know of, your raft, your boats and the villages found. Press a place to set a mark: it then shows on the compass, with how far it is.",
+        Sheet::Pack => "What you carry, what is stowed on the raft, what you wear, and the tools you own. Pick a thing to eat it, drop it, plant it or move it.",
+        Sheet::Guide => "The six chapters and why each matters, what people have asked of you, every creature seen, the pages found, and the legends.",
+        Sheet::Parts => "Every part you can build with. Put up to nine on the bar. Out at sea, 1 to 9 take one in hand, and a click sets it down where its outline is green.",
+        Sheet::Boats => "Every boat and aircraft. One you have is brought alongside your raft from here. The others say what they take, and can be built here once you have it.",
+        Sheet::Settings => "How the game looks, sounds, moves and reads. Each one can be put back as it was.",
+        Sheet::Keys => "Every key, and a button to change it. Out at sea, hold F1 to see the keys for what you are doing.",
+        Sheet::Saves => "The worlds you have kept. Save this one, sail another, or keep a copy as a file.",
+        Sheet::Spells => "The spells you have books for, and what each does, costs and is cast on. Make one ready here, then out at sea hold the cast key on a tool, a boat, a part of your home or yourself. Below: what is enchanted, and lifting it.",
+    }
+}
 /// A whole sheet, as markup.
 pub fn html(s: &State, open: Sheet) -> String {
     let (_, id, title, ..) = *about(open);
-    let (kind, family): (&str, &[_]) = match open { Sheet::Bench | Sheet::Chart => ("sh-wide", &PLAY), Sheet::Pack | Sheet::Guide | Sheet::Parts | Sheet::Boats => ("sh-mid", &PLAY), _ => ("sh-side", &MENU) };
+    let (kind, family): (&str, &[_]) = match open { Sheet::Bench | Sheet::Chart => ("sh-wide", &PLAY), Sheet::Pack | Sheet::Guide | Sheet::Parts | Sheet::Boats | Sheet::Spells => ("sh-mid", &PLAY), _ => ("sh-side", &MENU) };
     let d = s.data.as_ref();
     let body = match (open, d) {
         (Sheet::Pause, _) => menu::pause(s), (Sheet::Settings, _) => menu::settings(s), (Sheet::Keys, _) => menu::keys(s), (Sheet::Saves, _) => menu::saves(s),
         (_, None) => empty("sea", "Nothing to show yet", "This opens once you are out at sea."),
-        (Sheet::Bench, Some(d)) => bench::html(s, d), (Sheet::Chart, Some(d)) => chart::html(s, d), (Sheet::Pack, Some(d)) => pack::html(s, d), (Sheet::Guide, Some(d)) => guide::html(s, d), (Sheet::Parts, Some(d)) => parts::html(s, d), (Sheet::Boats, Some(d)) => parts::boats(s, d),
+        (Sheet::Bench, Some(d)) => bench::html(s, d), (Sheet::Chart, Some(d)) => chart::html(s, d), (Sheet::Pack, Some(d)) => pack::html(s, d), (Sheet::Guide, Some(d)) => guide::html(s, d), (Sheet::Parts, Some(d)) => parts::html(s, d), (Sheet::Boats, Some(d)) => parts::boats(s, d), (Sheet::Spells, Some(d)) => spells::html(s, d),
     };
     // From the title there is no world to pause or to save.
-    let nav: String = family.iter().filter(|p| d.is_some() || matches!(p.0, Sheet::Settings | Sheet::Keys)).map(|p| { let key = if p.4.is_empty() || !s.set.hints { String::new() } else { dom::key_name(menu::code(&s.set, p.4)) }; format!("<button type=\"button\" data-do=\"open:{}\" data-k=\"nav:{}\"{}{}>{}<span>{}</span></button>", p.1, p.1, if p.0 == open { " aria-current=\"page\"" } else { "" }, if key.is_empty() { String::new() } else { format!(" title=\"{} ({})\"", p.2, esc(&key)) }, icon(p.3), if p.0 == Sheet::Pause { "Pause" } else { p.2 }) }).collect();
-    format!("<section class=\"sh {kind}\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"sh-title\" data-k=\"{id}\"><header class=\"sh-head\"><h2 id=\"sh-title\" class=\"display\">{title}</h2><nav class=\"sh-nav\" aria-label=\"Sheets\">{nav}</nav><button type=\"button\" class=\"sh-x\" data-do=\"close\" data-k=\"close\" aria-label=\"Close\">{}</button></header><div class=\"sh-body\">{body}</div></section>", icon("cross"))
+    let nav: String = family.iter().filter(|p| d.is_some() || matches!(p.0, Sheet::Settings | Sheet::Keys)).map(|p| { let key = if !s.set.hints { String::new() } else if p.0 == Sheet::Boats { dom::key_name(crate::ui::hud::BOATS_KEY) } else if p.4.is_empty() { String::new() } else { dom::key_name(menu::code(&s.set, p.4)) }; format!("<button type=\"button\" data-do=\"open:{}\" data-k=\"nav:{}\"{}{}>{}<span>{}</span>{}</button>", p.1, p.1, if p.0 == open { " aria-current=\"page\"" } else { "" }, if key.is_empty() { String::new() } else { format!(" title=\"{} ({})\"", p.2, esc(&key)) }, icon(p.3), if p.0 == Sheet::Pause { "Pause" } else { p.2 }, if key.is_empty() { String::new() } else { format!("<kbd class=\"key nav-k\" aria-hidden=\"true\">{}</kbd>", esc(&key)) }) }).collect();
+    // (UX) What the sheet is for, and the "?" that shuts and opens it.
+    // With hints on it is there until shut; with hints off, only when asked for.
+    let told = s.set.hints != s.about_shut;
+    let about = if !told { String::new() } else { format!("<p class=\"sh-about\" id=\"sh-about\" data-k=\"about-p\">{}</p>", what_for(open)) };
+    let q = format!("<button type=\"button\" class=\"sh-q\" data-do=\"about\" data-k=\"about\" aria-expanded=\"{}\" aria-label=\"What this sheet is for\" title=\"What this sheet is for\">?</button>", told);
+    format!("<section class=\"sh {kind}\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"sh-title\" data-k=\"{id}\"><header class=\"sh-head\"><h2 id=\"sh-title\" class=\"display\">{title}</h2>{q}<nav class=\"sh-nav\" aria-label=\"Sheets\">{nav}</nav><button type=\"button\" class=\"sh-x\" data-do=\"close\" data-k=\"close\" aria-label=\"Close\">{}</button></header>{about}<div class=\"sh-body\">{body}</div></section>", icon("cross"))
 }
 
 struct Inner {
@@ -125,10 +149,13 @@ impl Inner {
             "delete" => if sure == what { if let Ok(n) = a.parse() { self.send(Out::Delete(n)); } },
             "boat" => if let Some(b) = fas_core::ids::VesselId::from_id(a) { self.send(Out::Ask(Ask::Boat(b))); self.send(Out::Close); return; },
             "creative" => if a == "off" || sure == what { self.send(Out::Ask(Ask::Creative(a == "on"))); },
+            // (UX) The "?" of a sheet; and a boat built and brought alongside in one press (the node, then the boat).
+            "about" => self.s.about_shut = !self.s.about_shut,
+            "boat-make" => if let Some((node, b)) = a.split_once(':').and_then(|(n, b)| Some((n, fas_core::ids::VesselId::from_id(b)?))) { self.send(Out::Ask(Ask::Learn(node.into()))); self.send(Out::Ask(Ask::Boat(b))); self.send(Out::Close); return; },
             "no" => {}
             _ => {
                 let room = self.room(); let out = self.out.clone(); let mut out = out.borrow_mut(); let s = &mut self.s;
-                let _ = bench::act(s, v, a, room, &mut out) || chart::act(s, v, a, room, &mut out) || pack::act(s, v, a, &mut out) || guide::act(s, v, a, &mut out) || parts::act(s, v, a, &mut out) || menu::act(s, v, a, &mut out);
+                let _ = bench::act(s, v, a, room, &mut out) || chart::act(s, v, a, room, &mut out) || pack::act(s, v, a, &mut out) || guide::act(s, v, a, &mut out) || parts::act(s, v, a, &mut out) || spells::act(s, v, a, &mut out) || menu::act(s, v, a, &mut out);
             }
         }
         self.render();
@@ -146,6 +173,8 @@ impl Inner {
             return true;
         }
         if e.ctrl_key() || e.meta_key() { return false; }
+        // (UX) The key for Boats is not one of the bound ones: it opens and shuts its sheet from any other.
+        if code == crate::ui::hud::BOATS_KEY && self.over.is_none() && self.s.data.is_some() && !self.s.set.keys.values().any(|k| k == crate::ui::hud::BOATS_KEY) { e.prevent_default(); if !e.repeat() { self.send(if self.open == Some(Sheet::Boats) { Out::Close } else { Out::Open(Sheet::Boats) }); } return true; }
         let root = if self.over.is_some() { self.top.clone() } else { self.layer.clone() };
         let at = focused(&root);
         if code == "Tab" { e.prevent_default(); trap(&root, e.shift_key()); return true; }
@@ -332,8 +361,8 @@ pub mod tests {
             species: life::guide().iter().step_by(2).map(|g| g.species).collect(), pages: progress::lore().iter().step_by(3).map(|p| p.id.to_string()).collect(), relics: Relic::ALL.iter().take(2).map(|&r| (r, true)).collect(),
             fleet: VesselId::ALL.iter().enumerate().map(|(n, &v)| (v, (n > 3).then_some("hull"), if n == 0 { 0.6 } else { -1.0 })).collect(),
             chart: Chart { me: [0.0, 0.0], yaw: 0.4, seas: SeaId::ALL.iter().take(4).enumerate().map(|(n, &s)| (s, [n as f32 * 3000.0, 100.0], n < 2, n == 2)).collect(), villages: vec![(7, "Salt Stairs".into(), "lagoon", [300.0, 40.0])], home: [10.0, 5.0], boats: vec![("Skiff".into(), [12.0, 9.0])], waypoint: Some([90.0, 90.0]), missions: vec![("A lost net".into(), [400.0, -90.0])], reach_m: 2400.0, moon: "Waxing half".into(), rumour: "They say the bell rings".into() },
-            offers: vec![Offer { give: vec![(Item::Wood, 5)], get: vec![(Item::Pearl, 1)], note: "For the roof".into() }], village: Some(7), flow: Default::default(), charge: 1.0, fresh: 0.5, oil: 20.0, bio: 0.0, anchored: true,
-            carry: 40, bar: std::array::from_fn(|n| (n == 2).then_some(fas_core::kit::BarSlot { id: PartId::ALL[1], style: 0, paint: 3 })), difficulty: fas_core::input::Difficulty::Hard, at_home: true, arc: progress::arc_words(),
+            offers: vec![Offer { give: vec![(Item::Wood, 5)], get: vec![(Item::Pearl, 1)], note: "For the roof".into() }], village: Some(7), flow: Default::default(), charge: 1.0, fresh: 0.5, oil: 20.0, bio: 0.0, anchored: true, next: ("Make <the> knife".into(), "Press {bench} & pick it".into(), vec![(Item::Wood, 2, 1)], "bench"),
+            carry: 40, bar: std::array::from_fn(|n| (n == 2).then_some(fas_core::kit::BarSlot { id: PartId::ALL[1], style: 0, paint: 3 })), difficulty: fas_core::input::Difficulty::Hard, at_home: true, arc: progress::arc_words(), make: Default::default(), spells: spells_for_tests(),
         }
     }
     /// Whether every tag opened is shut, in order: `morph` would put anything else in the wrong place.
@@ -346,14 +375,30 @@ pub mod tests {
         }
         if up.is_empty() { Ok(()) } else { Err(format!("left open: {up:?}")) }
     }
+    /// (ENCHANT) Some spells known, one ready, two things enchanted, a clue with markup in it.
+    fn spells_for_tests() -> fas_core::enchant::SpellSheet {
+        use fas_core::enchant::{SPELLS, SpellRow, SpellSheet};
+        SpellSheet { rows: SPELLS.iter().enumerate().map(|(n, s)| SpellRow { spell: s, known: n % 3 != 2, can_pay: n % 2 == 0 }).collect(), chosen: SPELLS[0].id.into(), on: vec![(0, "Shovel".into(), vec![(SPELLS[0].id, SPELLS[0].name), (SPELLS[1].id, SPELLS[1].name)]), (1, "Skiff <b>".into(), vec![(SPELLS[7].id, SPELLS[7].name)])], opened: 2, clues: vec!["A chest under the sand of a beach, 240 m to the <north>".into()], now: "The cast key will put Keen on the shovel".into() }
+    }
+    #[test]
+    fn spells_ask_for_the_right_thing() {
+        let mut s = State { data: Some(sheets()), ..Default::default() }; let mut o = vec![];
+        assert!(spells::act(&mut s, "sp-pick", "swift", &mut o)); assert!(matches!(o.pop(), Some(Out::Ask(Ask::Spell(id))) if id == "swift"));
+        assert!(spells::act(&mut s, "sp-lift", "1:swift", &mut o)); assert!(o.is_empty() && s.spells.lift == "1:swift");
+        let h = html(&s, Sheet::Spells); whole(&h).unwrap(); assert!(h.contains("sp-lift-yes") && h.contains("Nothing comes back for it") && !h.contains("Skiff <b>"));
+        spells::act(&mut s, "sp-lift-no", "", &mut o); assert!(o.is_empty() && s.spells.lift.is_empty());
+        spells::act(&mut s, "sp-lift", "1:swift", &mut o); spells::act(&mut s, "sp-lift-yes", "", &mut o); assert!(matches!(o.pop(), Some(Out::Ask(Ask::Lift(1, id))) if id == "swift"));
+        assert!(!spells::act(&mut s, "p-drop", "wood:1", &mut o));
+        let h = html(&s, Sheet::Spells); for sp in fas_core::enchant::SPELLS { assert!(h.contains(&esc(sp.name)), "{}", sp.name); } assert!(h.contains("Make it ready") && h.contains("Put it away") && h.contains("Its book is not found yet"));
+    }
     #[test]
     fn every_sheet_is_whole_markup() {
         let mut s = State { data: Some(sheets()), ..Default::default() };
         s.saves = vec![SaveCard { slot: 3, name: "<b>Bad\"name".into(), sea: "High Seas".into(), day: 4, chapter: 2, renown: 9, hours: 1.5, when: 1.0, picture: "\"><script>".into() }];
         s.chart.pick = chart::marks(&s.data.as_ref().unwrap().chart).into_iter().next();
         s.pack.pick = Some((pack::From::Bag, Item::Seed)); s.parts.pick = Some(PartId::ALL[0]);
-        let all = [Sheet::Pause, Sheet::Bench, Sheet::Chart, Sheet::Pack, Sheet::Guide, Sheet::Parts, Sheet::Settings, Sheet::Keys, Sheet::Saves, Sheet::Boats];
-        for narrow in [false, true] { for list in [None, Some(true)] { for tab in ["", "gear", "relics", "trade", "jobs", "life", "pages", "legends", "move", "sound", "read"] { for confirm in ["", "quit", "reset", "keys", "delete:3", "creative:on"] {
+        let all = [Sheet::Pause, Sheet::Bench, Sheet::Chart, Sheet::Pack, Sheet::Guide, Sheet::Parts, Sheet::Settings, Sheet::Keys, Sheet::Saves, Sheet::Boats, Sheet::Spells];
+        for narrow in [false, true] { for list in [None, Some(true)] { for tab in ["", "gear", "tools", "relics", "trade", "jobs", "life", "pages", "legends", "move", "sound", "read"] { for confirm in ["", "quit", "reset", "keys", "delete:3", "creative:on"] {
             s.narrow = narrow; s.bench.list = list; s.confirm = confirm.into(); s.bench.pick = progress::tree().first().map_or("", |n| n.id).into();
             s.pack.tab = tab.into(); s.guide.tab = tab.into(); s.menu.part = tab.into();
             for o in all { let h = html(&s, o); if let Err(e) = whole(&h) { panic!("{o:?} {tab}: {e}"); } assert!(!h.contains("<script>") && !h.contains("<b>Bad") && !h.contains("NaN"), "{o:?}"); }
@@ -364,7 +409,7 @@ pub mod tests {
     fn empty_worlds_have_sheets_too() {
         let mut d = sheets(); d.bag.clear(); d.store.clear(); d.tree.clear(); d.parts.clear(); d.missions.clear(); d.species.clear(); d.pages.clear(); d.relics.clear(); d.fleet.clear(); d.offers.clear(); d.chart.seas.clear(); d.chart.villages.clear(); d.chapters = Default::default(); d.arc.clear(); d.bar = [None; 9]; d.carry = 0; d.charge = f32::NAN;
         let mut s = State { data: Some(d), ..Default::default() };
-        for tab in ["", "gear", "relics", "trade", "jobs", "life", "pages", "legends"] { s.pack.tab = tab.into(); s.guide.tab = tab.into(); for o in [Sheet::Pause, Sheet::Bench, Sheet::Chart, Sheet::Pack, Sheet::Guide, Sheet::Parts, Sheet::Boats] { whole(&html(&s, o)).unwrap(); } }
+        for tab in ["", "gear", "tools", "relics", "trade", "jobs", "life", "pages", "legends"] { s.pack.tab = tab.into(); s.guide.tab = tab.into(); for o in [Sheet::Pause, Sheet::Bench, Sheet::Chart, Sheet::Pack, Sheet::Guide, Sheet::Parts, Sheet::Boats] { whole(&html(&s, o)).unwrap(); } }
     }
     #[test]
     fn talk_is_whole_markup() {
