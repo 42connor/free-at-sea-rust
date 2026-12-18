@@ -413,7 +413,7 @@ fn digging_down_leaves_a_way_out() {
         if chunk_of(at.x) == cx { let h = strike(&m, at + Vec3::Y * 30.0, Vec3::NEG_Y); assert!(h.first().is_some_and(|h| h.1 && (at.y + 30.0 - h.0 - feet.y).abs() < 0.3), "{:?} {}", h.first(), feet.y); }
         let o: Vec<_> = open_edges(&m, CHUNK).into_iter().filter(|e| e.0.x > 1.5 && e.0.x < 62.5 && e.0.z > 1.5 && e.0.z < 62.5).collect(); assert!(o.is_empty(), "{} open: {o:#?}", o.len());
         // The mouth of it, at the sea's level and a wave over and under, is covered by the balls given; none of them reaches out over the sea.
-        let mut holes = vec![]; l.dry_holes(feet, &mut holes); assert!(!holes.is_empty() && holes.len() <= 16); let bare = l.bare();
+        let mut holes = vec![]; l.dry_holes(feet, &mut holes); assert!(!holes.is_empty() && holes.len() <= 48); let bare = l.bare();
         for k in 0..4000 { let q = vec3(p.x + ((k % 40) as f32 - 20.0) * 0.5, [-0.4, 0.0, 0.4][k % 3], p.z + ((k / 40 % 40) as f32 - 20.0) * 0.5); if bare.solid(q) && !l.solid(q) && l.dug(q) < -0.1 { assert!(holes.iter().any(|h| vec3(h[0], h[1], h[2]).distance(q) < h[3]), "{q} in the pit is not covered by {holes:?}"); } }
         for h in &holes { for k in 0..16 { let a = k as f32 * 0.3927; let w = (h[3] * h[3] - h[1] * h[1]).max(0.0).sqrt(); assert!(bare.height(h[0] + a.cos() * w, h[2] + a.sin() * w) > 0.0, "a ball over the sea: {h:?}"); } }
     }

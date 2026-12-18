@@ -2,7 +2,7 @@
 use bytemuck::{Pod, Zeroable};
 use fas_draw::{Camera, Frame};
 use glam::{DMat4, Mat4, Vec2, Vec3, Vec4, vec2};
-pub const LIGHTS: usize = 16; pub const WAKES: usize = 16; pub const RIPPLES: usize = 16; pub const DRY: usize = 8; pub const HOLES: usize = 16;
+pub const LIGHTS: usize = 16; pub const WAKES: usize = 16; pub const RIPPLES: usize = 16; pub const DRY: usize = 8; pub const HOLES: usize = 48;
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct Globals {

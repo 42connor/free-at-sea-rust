@@ -121,10 +121,10 @@ impl Land {
     /// sea's level: first those across its surface, which cover every dry hole's mouth, then the ones under them.
     pub fn dry_holes(&self, near: Vec3, out: &mut Vec<[f32; 4]>) {
         out.clear(); if self.flood.holes.is_empty() || self.flood.wet.len() != self.digs.len() { return; }
-        let mut best = [(f32::INFINITY, 0usize); 16]; let mut n = 0;
+        let mut best = [(f32::INFINITY, 0usize); 48]; let mut n = 0;
         for (i, h) in self.flood.holes.iter().enumerate() {
             let mut e = ((vec3(h[0], h[1], h[2]).distance(near) - h[3]).max(0.0) - 12.0 * h[4], i); if e.0 > 600.0 { continue; }
-            for b in best.iter_mut().take(n) { if e.0 < b.0 { std::mem::swap(b, &mut e); } } if n < 16 { best[n] = e; n += 1; }
+            for b in best.iter_mut().take(n) { if e.0 < b.0 { std::mem::swap(b, &mut e); } } if n < 48 { best[n] = e; n += 1; }
         }
         out.extend(best[..n].iter().map(|b| { let h = self.flood.holes[b.1]; [h[0], h[1], h[2], h[3]] }));
     }

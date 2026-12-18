@@ -242,7 +242,7 @@ impl Game {
             },
             "spawnboss" => {
                 let names = boss_names();
-                let list = || { let mut all: Vec<&str> = names.clone(); all.extend(MythId::ALL.iter().map(|m| m.id())); format!("Bosses: {}", all.join(", ")) };
+                let list = || { format!("Bosses: {}. Legends: {}", names.join(", "), MythId::ALL.iter().map(|m| m.id()).collect::<Vec<_>>().join(", ")) };
                 let Some(w) = arg(0).filter(|w| !w.eq_ignore_ascii_case("list")) else { return plain(list()) };
                 let at = me + ahead(self.body.yaw) * 30.0;
                 if let Some(&n) = names.iter().find(|n| key(n) == key(w)).or_else(|| { let mut m = names.iter().filter(|n| key(n).starts_with(&key(w))); let f = m.next()?; m.next().is_none().then_some(f) }) {

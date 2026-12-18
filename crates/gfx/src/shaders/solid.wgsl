@@ -203,7 +203,7 @@ fn light(i: Vary, front: bool) -> Lit {
   let over = p.y - i.world.w;
   let splash = 0.35 + 0.15 * g.sea.x;
   var wet = 1.0 - smoothstep(-0.05, splash, over);
-  let under = over < 0.0 && !(g.hole_n.x > 0.5 && air_in_dry(p));   // (SEA) a hole dug dry has no sea in it
+  let under = over < 0.0 && !(g.hole_n.x > 0.5 && (air_in_dry(p + n * 0.7) || air_in_dry(p + vec3f(0.0, 0.7, 0.0))));   // (SEA) a hole dug dry has no sea in it
   wet = max(wet, g.sea.z * (1.0 - g.sea.w) * clamp(n.y * 0.7 + 0.45, 0.0, 1.0) * 0.8 * open);
   if (hand || mat == 4 || mat == 5) { wet = 0.0; }
   albedo *= mix(vec3f(1.0), vec3f(0.5, 0.54, 0.58), wet * select(1.0, 0.45, thin || mat == 2));
