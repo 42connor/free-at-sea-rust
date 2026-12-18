@@ -1,0 +1,6 @@
+target/
+dist/
+*.png
+!docs/**/*.png
+shots/
+!web/*.png

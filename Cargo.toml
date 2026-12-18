@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+rust-version = "1.89"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+fas_core = { path = "crates/core" }
+fas_draw = { path = "crates/draw" }
+fas_models = { path = "crates/models" }
+fas_gfx = { path = "crates/gfx", default-features = false }
+fas_audio = { path = "crates/audio" }
+fas_view = { path = "crates/view" }
+glam = { version = "0.30", features = ["serde", "bytemuck"] }
+bytemuck = { version = "1", features = ["derive", "extern_crate_alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = { version = "31.0.1", default-features = false, features = ["wgsl", "std"] }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+# A quick optimised build for iterating: what subagents and playtests use.
+[profile.fast]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+strip = false

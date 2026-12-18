@@ -1,0 +1,12 @@
+[package]
+name = "fas_view"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fas_core.workspace = true
+fas_draw.workspace = true
+fas_models.workspace = true
+glam.workspace = true

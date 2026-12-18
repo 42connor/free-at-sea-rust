@@ -1,0 +1,42 @@
+<!doctype html>
+<!--
+  The sheets, the talk and the title with made-up data and no game, to look at while changing web/sheets.css.
+  The data and the wiring are the scratch crate shots/sheets/demo. To build it, from the project's root:
+    cargo build (in shots/sheets/demo) for wasm32-unknown-unknown, then wasm-bindgen with the web target into shots/sheets/pkg
+  Serve the project's root, then open /web/dev/sheets.html#bench, or #chart #pack #guide #parts #boats #pause #settings
+  #keys #saves #talk #card #end #title #first #loading #failed. `fas` in the console is the demo's own handle.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sheets</title>
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../hud.css">
+<link rel="stylesheet" href="../sheets.css">
+<style>#stage { position: fixed; inset: 0; background: linear-gradient(#5f9fc4 0, #cfe0dd 46%, #2b8ba6 46.2%, #0f4156 100%); }</style>
+</head>
+<body>
+<div id="stage" tabindex="-1"></div>
+<div id="ui"></div>
+<script type="module">
+import init, * as fas from "../../shots/sheets/pkg/sheets_demo.js";
+await init();
+fas.begin(document.getElementById("ui"));
+window.fas = fas;
+window.said = [];
+const go = () => {
+	const at = location.hash.slice(1) || "bench";
+	fas.over(""); fas.open(""); fas.title(false, false); fas.loading(-1);
+	if (["talk", "card", "end"].includes(at)) fas.over(at);
+	else if (at === "title" || at === "first") fas.title(true, at === "title");
+	else if (at === "loading") fas.loading(0.42);
+	else if (at === "failed") fas.failed();
+	else fas.open(at);
+};
+addEventListener("hashchange", go);
+go();
+setInterval(() => { const s = fas.tick(); if (s) { said.push(s); console.log(s); } }, 30);
+</script>
+</body>
+</html>

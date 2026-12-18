@@ -1,0 +1,18 @@
+[package]
+name = "fas_gfx"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["native"]
+native = ["wgpu/dx12", "wgpu/vulkan"]
+webgpu = ["wgpu/webgpu"]
+webgl = ["wgpu/webgl"]
+
+[dependencies]
+fas_draw.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true

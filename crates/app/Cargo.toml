@@ -1,0 +1,31 @@
+[package]
+name = "fas_app"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+[lib]
+crate-type = ["cdylib", "rlib"]
+[features]
+default = ["webgpu"]
+webgpu = ["fas_gfx/webgpu"]
+webgl = ["fas_gfx/webgl"]
+[dependencies]
+fas_core.workspace = true
+fas_draw.workspace = true
+fas_models.workspace = true
+fas_gfx.workspace = true
+fas_view.workspace = true
+fas_audio.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"
+[dependencies.web-sys]
+version = "0.3"
+features = ["Window","Document","Element","HtmlElement","HtmlCanvasElement","HtmlInputElement","HtmlButtonElement","HtmlSelectElement","HtmlTemplateElement","HtmlCollection","NodeList","Node","Text","DomTokenList","CssStyleDeclaration","DomRect","Event","EventTarget","KeyboardEvent","MouseEvent","PointerEvent","WheelEvent","TouchEvent","Touch","TouchList","InputEvent","FocusEvent","ResizeObserver","ResizeObserverEntry","Storage","Navigator","Gamepad","GamepadButton","GamepadHapticActuator","Performance","PerformanceMark","PerformanceEntry","PerformanceMeasure","Worker","WorkerOptions","WorkerType","MessageEvent","MessagePort","DedicatedWorkerGlobalScope","AudioContext","AudioContextState","AudioWorklet","AudioWorkletNode","AudioWorkletNodeOptions","BaseAudioContext","AudioDestinationNode","AudioNode","CanvasRenderingContext2d","ImageData","OffscreenCanvas","Blob","BlobPropertyBag","Url","UrlSearchParams","Location","HtmlAnchorElement","File","FileList","FileReader","IdbFactory","IdbDatabase","IdbObjectStore","IdbOpenDbRequest","IdbRequest","IdbTransaction","IdbTransactionMode","MediaQueryList","VisibilityState","SvgElement","AddEventListenerOptions","Response","console"]

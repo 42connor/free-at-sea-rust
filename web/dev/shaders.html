@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><title>Shaders, as this browser takes them</title>
+<!-- Serve the project's root and open /web/dev/shaders.html: each module put together as the game does, given to WebGPU.
+     Native naga is laxer than a browser (it lets textureSample stand after a branch), so a module that runs natively may fail here. -->
+<body style="font:14px monospace;background:#111;color:#ddd"><pre id="out">asking...</pre><script type="module">
+const out = document.getElementById('out'), say = s => { out.textContent += s + '\n'; };
+const at = '../../crates/gfx/src/shaders/', get = async n => { const r = await fetch(at + n + '.wgsl', { cache: 'no-store' }); if (!r.ok) throw Error(n + ': ' + r.status); return r.text(); };
+const names = ['common', 'atmos_air', 'atmos_extra', 'sky', 'sky_dome', 'ocean', 'particle', 'solid', 'shadow', 'post'];
+const f = Object.fromEntries(await Promise.all(names.map(async n => [n, await get(n)])));
+const put = (...p) => p.join('\n');
+// `consts` is what targets.rs writes before solid.wgsl (any quality will do).
+const consts = '\nconst PCF: i32 = 3;\nconst MAX_LIGHTS: i32 = 16;\n';
+const modules = {
+  air: put(f.common, f.atmos_air), sky: put(f.common, f.atmos_air, f.atmos_extra, f.sky, f.sky_dome),
+  ocean: put(f.common, f.atmos_air, f.atmos_extra, f.ocean), particle: put(f.common, f.atmos_air, f.atmos_extra, f.particle),
+  solid: put(f.common, f.atmos_air, consts + f.solid), shadow: put(f.common, f.atmos_air, consts + f.solid, f.shadow), post: put(f.common, f.post),
+};
+const report = window.report = { done: false, bad: 0, modules: {}, pipes: {} };
+const adapter = await navigator.gpu?.requestAdapter();
+if (!adapter) { say('no WebGPU here'); report.done = true; throw Error('no WebGPU'); }
+const device = await adapter.requestDevice();
+device.addEventListener('uncapturederror', e => say('  ' + e.error.message));
+out.textContent = navigator.userAgent + '\n';
+const made = {};
+for (const [name, code] of Object.entries(modules)) {
+  device.pushErrorScope('validation');
+  const m = made[name] = device.createShaderModule({ label: name, code });
+  const info = await m.getCompilationInfo(); await device.popErrorScope();
+  const lines = code.split('\n'), errors = info.messages.filter(x => x.type === 'error');
+  report.bad += errors.length; report.modules[name] = info.messages.map(x => `${x.type} ${x.lineNum}: ${x.message} | ${lines[x.lineNum - 1]?.trim()}`);
+  say(`${errors.length ? 'BAD' : 'ok '} ${name}`); for (const x of report.modules[name]) say('    ' + x);
+}
+// The pipelines of the sky and the sea, and how long each takes the browser to make.
+const g = GPUShaderStage, both = g.VERTEX | g.FRAGMENT, tex = (binding, sampleType = 'float', viewDimension = '2d') => ({ binding, visibility: both, texture: { sampleType, viewDimension } });
+const smp = (binding, type = 'filtering') => ({ binding, visibility: both, sampler: { type } }), uni = { binding: 0, visibility: both, buffer: {} };
+const sets = [[uni, tex(1, 'depth', '2d-array'), smp(2, 'comparison'), tex(3), smp(4), smp(5)], [uni, tex(1), smp(2)], [tex(0), tex(1, 'unfilterable-float')]].map(entries => device.createBindGroupLayout({ entries }));
+const ring = [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] }];
+const dot = [{ arrayStride: 48, stepMode: 'instance', attributes: [0, 1, 2].map(i => ({ shaderLocation: i, offset: i * 16, format: 'float32x4' })) }];
+for (const [name, mod, vs, fs, groups, buffers] of [['sky', 'sky', 'vs', 'fs', 2, []], ['sea', 'ocean', 'vs', 'fs', 3, ring], ['waterline', 'ocean', 'lip_vs', 'lip_fs', 3, []], ['particles', 'particle', 'vs', 'fs', 3, dot], ['rain', 'particle', 'fall_vs', 'fall_fs', 3, []]]) {
+  const t = performance.now(); let why = '';
+  try {
+    await device.createRenderPipelineAsync({ layout: device.createPipelineLayout({ bindGroupLayouts: sets.slice(0, groups) }), vertex: { module: made[mod], entryPoint: vs, buffers }, multisample: { count: 4 },
+      fragment: { module: made[mod], entryPoint: fs, targets: [{ format: 'rgba16float' }] }, depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater-equal' } });
+  } catch (e) { why = e.message; report.bad++; }
+  report.pipes[name] = why || Math.round(performance.now() - t); say(`${why ? 'BAD' : 'ok '} pipeline ${name} ${report.pipes[name]}${why ? '' : ' ms'}`);
+}
+report.done = true; say(report.bad ? `${report.bad} bad` : 'all good');
+</script>
