@@ -551,6 +551,69 @@ html.touching {
 	.touching .vitals { top: 55%; transform: none; }
 }
 
+/* ── (UX) How the next thing is done, what it takes, and the hint for someone stuck ── */
+.goal-how { font-size: var(--t-s); line-height: 1.45; color: var(--paper); }
+.goal-how .key, .goal-hint .key, .tour .key, .kit-more .key { min-width: 1.25rem; height: 1.25rem; padding: 0 0.25rem; margin: 0 0.0625rem; font-size: 0.6875rem; vertical-align: 0.0625rem; }
+.goal-need { display: flex; flex-wrap: wrap; gap: 0.125rem var(--s3); font-size: var(--t-s); font-weight: 600; }
+.goal-need > span { display: inline-flex; align-items: center; gap: 0.25rem; }
+.goal-need .ic { font-size: 0.8125rem; }
+.goal-need .short b { color: var(--accent); }
+.goal-need .met { color: var(--good); }
+.goal-hint { display: flex; align-items: flex-start; gap: var(--s2); margin-top: 0.25rem; padding-top: 0.375rem; border-top: 1px solid var(--line); font-size: var(--t-s); line-height: 1.45; color: var(--accent); }
+.goal-hint > .ic { margin-top: 0.125rem; font-size: 0.8125rem; }
+.goal-hint.drop-in, .tour.drop-in { animation: drop var(--soft) var(--out); }
+.goal-b.next .goal-line { animation: goal-next 0.5s var(--out); }
+.goal.ticked { animation: goal-tick 0.9s var(--out); }
+@keyframes goal-next { from { opacity: 0; transform: translateX(-0.75rem); } }
+@keyframes goal-tick { 0%, 60% { box-shadow: var(--shadow), inset 0 0 0 2px var(--good); } }
+
+/* ── (UX) Bottom right: the tools you own ── */
+.kit { position: absolute; right: var(--er); bottom: var(--eb); display: grid; justify-items: end; gap: 0.25rem; transition: opacity var(--soft); }
+.scoped .kit { opacity: 0; }
+.kit-head { display: flex; align-items: baseline; gap: var(--s2); text-shadow: var(--halo); font-size: var(--t-xs); font-weight: 600; }
+.kit-say { color: var(--paper-2); }
+.kit-name { font-size: var(--t-s); }
+.kit-row { display: flex; align-items: center; gap: var(--s2); padding: 0.25rem 0.375rem; border-radius: var(--r2); background: var(--glass); }
+.kit-row > .key { min-width: 1.25rem; height: 1.25rem; padding: 0 0.25rem; font-size: 0.6875rem; }
+.kit-list { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.125rem; max-width: 15rem; }
+.kit-i { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--r1); color: var(--paper-2); font-size: 1rem; }
+.kit-i.on { background: var(--paper); color: var(--ink); }
+.kit-more { max-width: 15rem; text-align: right; font-size: var(--t-xs); font-weight: 600; text-shadow: var(--halo); }
+.bar-tip { margin-bottom: var(--s2); }
+.touching .kit { display: none; }
+
+/* ── (UX) A boss: wide, top middle, under the compass ── */
+.boss { position: absolute; left: 50%; top: calc(var(--et) + 6.25rem); width: min(34rem, 56vw); transform: translateX(-50%); display: grid; gap: 0.25rem; text-shadow: var(--halo); transition: opacity 0.5s, transform 0.6s var(--out); }
+.boss.gone { opacity: 0; transform: translate(-50%, -1.5rem); }
+.boss-head { display: flex; align-items: baseline; justify-content: center; gap: var(--s3); }
+.boss-name { font-size: var(--t-xl); }
+.boss-phase { font-size: var(--t-s); font-weight: 600; color: var(--accent); }
+.boss-phase:empty { display: none; }
+.boss-bar { position: relative; height: 0.75rem; border-radius: var(--round); background: var(--glass-2); box-shadow: 0 0 0 1.5px rgb(246 242 233 / 0.55), var(--shadow); overflow: hidden; }
+.boss-bar > i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(var(--v, 1)); }
+.boss-ghost { background: var(--paper); opacity: 0.85; }
+.boss-fill { background: linear-gradient(#ff8a70, #d8452c); transition: transform var(--quick) linear; }
+.boss-bar.hit { animation: boss-hit 0.28s var(--out); }
+@keyframes boss-hit { 0% { filter: brightness(2.2); transform: scaleY(1.5); } }
+.touching .boss { top: calc(var(--row2) + 3rem); width: min(24rem, 60vw); }
+
+/* ── (UX) Every key for what you are doing, while F1 is held ── */
+.keys-help { position: absolute; left: 50%; top: 50%; width: min(46rem, 92vw); max-height: 86vh; overflow: hidden; transform: translate(-50%, -50%); padding: var(--s4) var(--s5); border-radius: var(--r3); background: var(--glass-2); box-shadow: var(--shadow-2); animation: drop var(--soft) var(--out); }
+.kh-body { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s5); }
+.kh-col h3 { margin-bottom: var(--s2); font-size: var(--t-xl); color: var(--accent); }
+.kh-col ul { display: grid; gap: 0.25rem; list-style: none; padding: 0; font-size: var(--t-s); }
+.kh-col li { display: grid; grid-template-columns: 7.5rem 1fr; gap: var(--s3); align-items: center; line-height: 1.3; }
+.kh-k { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.125rem; }
+.kh-foot { margin-top: var(--s3); font-size: var(--t-xs); color: var(--paper-2); text-align: center; }
+@media (max-width: 40rem) { .kh-body { grid-template-columns: 1fr; } }
+
+/* ── (UX) The first steps of a first run: a line under the middle ── */
+.tour { position: absolute; left: 50%; top: 66%; width: max-content; max-width: min(34rem, 90vw); transform: translateX(-50%); display: grid; justify-items: center; gap: 0.25rem; padding: var(--s3) var(--s4); border-radius: var(--r2); background: var(--glass); box-shadow: var(--shadow); text-align: center; }
+.tour-k { font-size: var(--t-xs); font-weight: 700; color: var(--accent); }
+.tour-t { font-size: var(--t-m); font-weight: 600; line-height: 1.5; }
+.tour-n { font-size: var(--t-xs); color: var(--paper-2); }
+.touching .tour, .touching .keys-help { display: none; }
+
 /*
  * The sheets over the sea, the talk and cards, the title, a new world, loading. Tokens are in base.css. (owner: SHEETS)
  *
@@ -1156,4 +1219,123 @@ input[type="range"]::-moz-range-thumb { width: 1.375rem; height: 1.375rem; borde
 	.portrait { height: 6.5rem; }
 	.paper.said { min-height: 6.5rem; }
 	.card-in { padding-top: var(--s4); }
+}
+
+/* ── (UX) What a sheet is for, and the "?" that shows it ── */
+.sh:has(> .sh-about) { grid-template-rows: auto auto minmax(0, 1fr); }
+.sh-about { padding: var(--s2) var(--s5); border-bottom: var(--rule); background: var(--press); color: var(--paper-2); font-size: var(--t-s); line-height: 1.45; }
+.sh-q { display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; margin-left: calc(-1 * var(--s2)); border: 1.5px solid var(--line-2); border-radius: 50%; color: var(--paper-2); font-size: var(--t-s); font-weight: 700; }
+.sh-q:hover, .sh-q[aria-expanded="true"] { background: var(--press-2); color: var(--paper); }
+.sh-head > .sh-q + .sh-x { margin-left: auto; }
+.sh-nav .nav-k { min-width: 1.125rem; height: 1.125rem; padding: 0 0.1875rem; font-size: 0.625rem; color: var(--paper-2); }
+/* ── (UX) Pause: the next thing, and where things are ── */
+.nextup-card { display: grid; gap: var(--s2); justify-items: start; margin: var(--s2) 0 var(--s4); padding: var(--s4); border: 1px solid var(--accent); border-radius: var(--r2); background: var(--press); }
+.nextup-card .from { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-s); font-weight: 700; color: var(--accent); }
+.nextup-card h3 { font-size: var(--t-l); font-weight: 650; }
+.nextup-card .how { line-height: 1.6; }
+.nextup-card .needs { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: var(--t-s); font-weight: 600; }
+.nextup-card .needs > span { display: inline-flex; align-items: center; gap: 0.25rem; }
+.nextup-card .needs .short b { color: var(--accent); }
+.nextup-card .needs .met { color: var(--good); }
+.menu-h { margin: var(--s3) var(--s3) var(--s1); font-size: var(--t-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--paper-2); }
+.menu-row > .key { margin-left: auto; }
+.menu-row small { color: var(--paper-2); }
+/* ── (UX) Tools, boats not yet had, the keys that are fixed ── */
+.toolkit li:not(.on) .big-ic { opacity: 0.6; }
+.toolkit .quiet, .boat .quiet { display: flex; align-items: flex-start; gap: var(--s2); font-size: var(--t-s); color: var(--paper-2); }
+.toolkit .quiet > .ic, .boat .quiet > .ic { flex: none; margin-top: 0.125rem; font-size: 0.875rem; color: var(--accent); }
+.toolkit .acts { align-items: flex-start; flex-direction: column; }
+.keycap.fixed { display: grid; place-items: center; border-style: dashed; background: none; color: var(--paper-2); cursor: default; }
+.steps-again { padding: var(--s3) 0; border-bottom: var(--rule); }
+@container room (width < 47.5rem) {
+	.sh:has(> .sh-about) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+	.sh:has(> .sh-about) > .sh-body { grid-area: 3 / 1 / 4 / 3; }
+	.sh:has(> .sh-about) .sh-nav { grid-area: 4 / 1 / 5 / 3; }
+	.sh-about { grid-area: 2 / 1 / 3 / 3; padding: var(--s2) var(--s4); }
+	.sh-head .sh-q { grid-area: 1 / 1; justify-self: end; align-self: center; margin: 0 var(--s2) 0 0; }
+	.sh-nav .nav-k { display: none; }
+}
+html.touching .sh-nav .nav-k, html.touching .menu-row > .key { display: none; }
+/* (MAKING) The bench: making and smelting. */
+.making { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
+.makes { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
+.makes > .tools { flex-wrap: wrap; }
+.makes > .tools > .find { flex: 1 1 14rem; }
+.reach { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: 0 var(--s5) var(--s3); border-bottom: var(--rule); }
+.reach small { color: var(--paper-2); }
+.tag.off { color: var(--paper-2); border-color: var(--line); }
+.makes .twigs { columns: 26rem; }
+.mrow { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s2); border-radius: var(--r2); }
+.mrow:hover { background: var(--press); }
+.mrow .row-t { flex: 1; gap: 0.125rem; }
+.mrow .row-t small { color: var(--paper-2); }
+.mrow.can .row-ic { background: var(--accent); color: var(--ink); }
+.mrow.nobench, .mrow.short { opacity: 0.72; }
+.mrow.done .row-ic { color: var(--good); }
+.mrow .why { color: var(--bad); font-weight: 600; }
+.mrow-do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); flex: none; max-width: 9.5rem; }
+.mrow-do .btn { min-height: 2.25rem; padding: 0 var(--s3); }
+.prices { display: flex; flex-wrap: wrap; align-items: center; row-gap: 0.125rem; }
+.price.have b { color: var(--good); }
+.price.have.short b { color: var(--bad); }
+.smelt { padding: var(--s4) var(--s5) var(--s6); display: grid; align-content: start; gap: var(--s4); }
+.smelt > header { display: flex; align-items: center; gap: var(--s3); }
+.smelt > header.lit .row-ic { background: #e8601c; color: #fff; }
+.smelt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--s5); }
+.smelt-grid > section { display: grid; align-content: start; gap: var(--s2); }
+.smelt-grid > .wide { grid-column: 1 / -1; }
+.smelt-grid > .wide > ul { columns: 24rem; column-gap: var(--s5); }
+.smelt-grid > .wide > ul > li { break-inside: avoid; }
+.smelt h3 { display: flex; align-items: baseline; gap: var(--s3); font-size: var(--t-l); }
+.smelt h3 small { color: var(--paper-2); font-weight: 400; }
+.bar-line.fire::after { background: #e8601c; }
+.loads { display: grid; gap: var(--s2); }
+.loads li { display: grid; grid-template-columns: auto 1fr minmax(5rem, 40%); align-items: center; gap: var(--s2); }
+.loads small { color: var(--paper-2); justify-self: end; }
+
+/*
+ * The chat line: a short log at the bottom left, over the breath and hunger rings, and a one-line box under it that is
+ * there only while it is open. (owner: COMMANDS; made by crates/app/src/ui/hud/chat.rs; builds on base.css)
+ *
+ *   .chat            the whole of it; .away while the game is not being played, .open while the box has the keyboard
+ *   .chat-log        the lines, newest lowest; a line goes .old when it has been read, and is seen again while .open
+ *   .chat-hint       what the word being typed could be (.chat-o, the one that is in .on), or how the command is used
+ *   .chat-row        the box
+ *   .chat-b          the button a finger opens it with, left of the row of buttons at the top
+ */
+.chat { position: absolute; z-index: var(--z-pad); left: var(--el); bottom: calc(var(--eb) + 5.25rem); width: min(30rem, 46vw); display: grid; gap: var(--s1); justify-items: start; pointer-events: none; }
+.chat.away { display: none; }
+.chat-log { display: grid; gap: 0.125rem; justify-items: start; width: 100%; }
+.chat-l { max-width: 100%; padding: 0.125rem var(--s2); border-radius: var(--r1); background: rgb(7 20 31 / 0.55); font-size: var(--t-s); line-height: 1.35; overflow-wrap: anywhere; transition: opacity 1.2s; }
+.chat-l.is-good { color: var(--good); }
+.chat-l.is-bad { color: var(--bad); }
+.chat-l.is-grand { color: var(--accent); font-weight: 600; }
+.chat-l.old { opacity: 0; }
+.chat.open .chat-l { background: var(--glass); }
+.chat.open .chat-l.old { opacity: 1; transition: none; }
+
+.chat-hint { display: none; flex-wrap: wrap; gap: 0.25rem; max-width: 100%; font-size: var(--t-s); }
+.chat.open .chat-hint:not(:empty) { display: flex; }
+.chat-o, .chat-use { padding: 0.0625rem 0.4375rem; border-radius: var(--r1); background: var(--glass); color: var(--paper-2); white-space: nowrap; }
+.chat-use { white-space: normal; }
+.chat-o.on { background: var(--accent); color: var(--ink); font-weight: 600; }
+.chat-o.more { background: none; text-shadow: var(--halo); }
+
+.chat-row { display: none; width: 100%; }
+.chat.open .chat-row { display: block; pointer-events: auto; }
+.chat-in { display: block; width: 100%; height: 2.25rem; padding: 0 var(--s3); border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--glass-2); color: var(--paper); font: inherit; outline: none; box-shadow: var(--shadow); user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+.chat-in:focus { border-color: var(--accent); }
+.chat-in::placeholder { color: var(--paper-2); }
+
+/* A finger: the box is at the top, clear of the stick and of the keyboard that comes up, and its button is by the others. */
+.chat-b { display: none; position: absolute; z-index: var(--z-pad); right: calc(var(--er) - 0.25rem + 5 * var(--tap)); top: calc(var(--et) - 0.25rem); background: none; filter: drop-shadow(0 0 2px rgb(7 20 31 / 0.95)) drop-shadow(0 1px 3px rgb(7 20 31 / 0.8)); font-size: 1.0625rem; --pen: 2; }
+html.touching .chat-b { display: grid; }
+html.touching .chat.away ~ .chat-b, html.touching .chat.open ~ .chat-b { display: none; }
+.touching .chat { bottom: auto; top: calc(var(--et) + 3.25rem); width: min(26rem, 60vw); }
+.touching .chat-row { order: -2; }
+.touching .chat-hint { order: -1; }
+.touching .chat-in { height: var(--tap); font-size: 1rem; }
+@media (max-width: 640px) and (orientation: portrait) {
+	.touching .chat { width: calc(100vw - var(--el) - var(--er)); }
+	.touching .now-w { max-width: calc(100vw - var(--el) - var(--er) - 3.25rem - 6 * var(--tap) + 0.5rem); }
 }

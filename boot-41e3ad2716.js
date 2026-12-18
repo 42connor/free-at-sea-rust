@@ -1,5 +1,5 @@
 // Finds what this browser can draw with, fetches the one build made for it, and starts it. Nothing else is here: the game is Rust.
-import * as host from "./host-0b6c01e7be.js";
+import * as host from "./host-c197c1b6f0.js";
 performance.mark("fas-boot");
 globalThis.fasHost = host;
 const $ = (q) => document.querySelector(q);
@@ -112,6 +112,8 @@ const start = async () => {
 			/** Draws so many frames now, 1/60 s apart: for a hidden tab, where the browser draws none. */
 			frames: async (n = 1) => { for (let k = 0; k < n; k++) { glue.dev_frame(); await new Promise((r) => setTimeout(r)); } },
 			sheet: glue.dev_sheet, save: glue.dev_save, title: glue.dev_title,
+			/** A line as the chat box sends it, "/time set night": the answers, as [words, tone]. */
+			cmd: (line) => JSON.parse(glue.dev_cmd(line)),
 		};
 	}
 	if (!dev && "serviceWorker" in navigator && location.protocol !== "file:") {
