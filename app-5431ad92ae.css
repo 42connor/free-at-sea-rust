@@ -614,6 +614,9 @@ html.touching {
 .tour-n { font-size: var(--t-xs); color: var(--paper-2); }
 .touching .tour, .touching .keys-help { display: none; }
 
+/* On a narrow screen the goal card is in the way: the bar sits under it. */
+@media (max-width: 900px) { .boss { top: calc(var(--et) + 17rem); width: min(34rem, 88vw); } }
+
 /*
  * The sheets over the sea, the talk and cards, the title, a new world, loading. Tokens are in base.css. (owner: SHEETS)
  *
